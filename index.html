@@ -960,8 +960,8 @@ function bindActionCards(root) {
       b.disabled = true;
       try {
         let r;
-        if (act === 'cal') { r = await api('addToCalendar', { id }); toast('Added to your Google Calendar'); buzz(15); }
-        else if (act === 'uncal') { if (!confirm('Take this off your calendar?')) { b.disabled = false; return; } r = await api('removeFromCalendar', { id }); }
+        if (act === 'cal') { r = await api('addToCalendar', { id }); toast('Added to Cook\'s Calendar'); buzz(15); }
+        else if (act === 'uncal') { if (!confirm('Take this off the calendar?')) { b.disabled = false; return; } r = await api('removeFromCalendar', { id }); }
         else if (act === 'dismiss') r = await api('updateAction', { id, patch: { status: 'dismissed' } });
         else if (act === 'restore') r = await api('updateAction', { id, patch: { status: 'suggested' } });
         else if (act === 'done') r = await api('updateAction', { id, patch: { status: 'done' } });
@@ -992,7 +992,7 @@ function editActionSheet(a) {
       const patch = { title: el.querySelector('#aTitle').value, date: el.querySelector('#aDate').value, kind: el.querySelector('#aKind').value,
         time: el.querySelector('#aTime').value, endTime: el.querySelector('#aEnd').value, location: el.querySelector('#aLoc').value, details: el.querySelector('#aDet').value };
       try {
-        const r = isNew ? await api('addAction', { gatheringId: S.g.id, action: patch }) : await api('updateAction', { id: a.id, patch });
+        const r = isNew ? await api('addAction', { gatheringId: S.g.id, data: patch }) : await api('updateAction', { id: a.id, patch });
         replaceAction(r.action); closeSheet(); rerender();
       } catch (e) { toast(errText(e)); }
     };
@@ -2076,7 +2076,7 @@ const Demo = (() => {
     addToCalendar(p) { const a = db.actions.find((x) => x.id === p.id); a.calendarEventId = 'demo'; a.status = 'added'; return { action: a }; },
     removeFromCalendar(p) { const a = db.actions.find((x) => x.id === p.id); a.calendarEventId = ''; a.status = 'suggested'; return { action: a }; },
     updateAction(p) { const a = db.actions.find((x) => x.id === p.id); Object.assign(a, p.patch); return { action: a }; },
-    addAction(p) { const a = Object.assign({ id: id(), gatheringId: p.gatheringId, status: 'suggested', calendarEventId: '', briefingTaskId: '' }, p.action); db.actions.push(a); return { action: a }; },
+    addAction(p) { const a = Object.assign({ id: id(), gatheringId: p.gatheringId, status: 'suggested', calendarEventId: '', briefingTaskId: '' }, p.data); db.actions.push(a); return { action: a }; },
     emailRecap() { return { sent: true }; },
     songs() {
       if (!db.songs) {
