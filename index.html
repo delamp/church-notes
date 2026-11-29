@@ -227,6 +227,7 @@ ul.clean li { margin: 5px 0; }
 .rec .live i { width: 8px; height: 8px; border-radius: 50%; background: #ff5a45; animation: blink 1.2s infinite; }
 .rec.paused .live { color: #e3c58a; } .rec.paused .live i { background: #e3c58a; animation: none; }
 @keyframes blink { 50% { opacity: .25; } }
+.rrecord { justify-content: center; }
 .rec .clock { font: 300 76px/1 var(--serif); text-align: center; margin: auto 0 10px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .meter { display: flex; gap: 3px; height: 54px; align-items: center; justify-content: center; margin-bottom: auto; }
 .meter i { width: 4px; border-radius: 2px; background: #e9c98f; opacity: .85; height: 4px; transition: height .08s; }
@@ -239,6 +240,34 @@ ul.clean li { margin: 5px 0; }
   font-size: 13px; font-weight: 500; color: #f6e8d2; border: 1px solid rgba(255,255,255,.08); }
 .marks button .i { color: #e9c98f; }
 .marks button.flash { background: rgba(233,201,143,.35); }
+/* recorder tabs: Record / Notes / Bible (recording keeps going on every tab) */
+.rtabs { display: flex; gap: 4px; background: rgba(255,255,255,.07); padding: 4px; border-radius: 14px; margin: 14px 0 10px; }
+.rtabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 4px; border-radius: 11px; color: rgba(246,232,210,.65); font: 600 14px var(--sans); }
+.rtabs button .i { width: 17px; height: 17px; }
+.rtabs button small { font: 500 12px var(--sans); opacity: .8; font-variant-numeric: tabular-nums; }
+.rtabs button.on { background: rgba(255,255,255,.13); color: #f6e8d2; }
+.rtabs button[data-rp="record"] small { display: none; }
+.rec.onpane .rtabs button[data-rp="record"] small { display: inline; color: #ff8b78; }
+.rpane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.rnotes textarea { flex: 1; width: 100%; min-height: 0; resize: none; border-radius: 16px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06);
+  color: #f6e8d2; font: 16px/1.6 var(--sans); padding: 14px; outline: none; }
+.rnotes textarea:focus { border-color: rgba(233,201,143,.5); }
+.rnote-hint, .bempty { font-size: 12.5px; opacity: .55; text-align: center; margin: 8px 0 0; }
+.bsearch { display: flex; gap: 6px; }
+.bsearch input { flex: 1; min-width: 0; padding: 11px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06); color: #f6e8d2; font: 16px var(--sans); outline: none; }
+.bsearch select { width: 78px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: #2a1a13; color: #f6e8d2; font: 600 13px var(--sans); padding: 0 6px; }
+.bsearch button { padding: 0 16px; border-radius: 12px; background: #f4e3c4; color: #3a1f15; font-weight: 700; }
+.bbody { flex: 1; min-height: 0; overflow: auto; margin-top: 10px; padding: 4px 2px; }
+.bbody h3 { font: 600 20px var(--serif); margin: 4px 0 8px; }
+.bbody .btext { font: 18px/1.75 var(--serif); }
+.bbody .btext sup { color: #e9c98f; font: 700 11px var(--sans); margin-right: 3px; }
+.bbody .bmeta { font-size: 11px; opacity: .55; margin-top: 10px; }
+.bbody .readin .rin { background: rgba(255,255,255,.1); color: #f6e8d2; }
+.bact { display: flex; gap: 8px; margin-top: 10px; }
+.bact button { height: 46px; border-radius: 999px; background: rgba(255,255,255,.1); color: #f6e8d2; font-weight: 600; padding: 0 16px; }
+.bact .primary { flex: 1; background: rgba(233,201,143,.25); color: #f6e8d2; }
+.rec.onpane .ctl button { height: 50px; }
+.rec.onpane .hint { display: none; }
 .marklog { min-height: 22px; text-align: center; font-size: 13px; opacity: .75; margin-bottom: 14px; }
 .rec .ctl { display: flex; gap: 12px; }
 .rec .ctl button { flex: 1; height: 58px; border-radius: 999px; font-weight: 600; font-size: 16px; display: flex; gap: 8px; align-items: center; justify-content: center; }
@@ -369,6 +398,29 @@ ul.clean li { margin: 5px 0; }
     <p id="recConfirmText">Nothing will be saved.</p>
     <div class="row"><button class="keep" id="recKeep">Keep recording</button><button class="toss" id="recToss">Discard</button></div>
   </div>
+  <div class="rtabs" id="recTabs">
+    <button data-rp="record" class="on"><svg class="i"><use href="#i-mic"/></svg><span>Record</span><small id="recMini">0:00</small></button>
+    <button data-rp="notes"><svg class="i"><use href="#i-pen"/></svg><span>Notes</span><small id="recNoteCount"></small></button>
+    <button data-rp="bible"><svg class="i"><use href="#i-book"/></svg><span>Bible</span></button>
+  </div>
+  <div class="rpane rnotes hidden" id="paneNotes">
+    <textarea id="recNotes" placeholder="Type as she preaches. Each new line gets the time it was written."></textarea>
+    <div class="rnote-hint">Saved on this phone as you type. Your notes go with the recording and into the summary.</div>
+  </div>
+  <div class="rpane rbible hidden" id="paneBible">
+    <div class="bsearch">
+      <input id="bRef" placeholder="John 3:16 or Habakkuk 2" autocomplete="off" enterkeyhint="go">
+      <select id="bTr"></select>
+      <button id="bGo">Go</button>
+    </div>
+    <div class="bbody" id="bBody"><p class="bempty">Look up a verse or a whole chapter to read along. Recording keeps going.</p></div>
+    <div class="bact hidden" id="bAct">
+      <button id="bPrev" aria-label="Previous chapter">◀</button>
+      <button id="bMark" class="primary">She’s reading this now</button>
+      <button id="bNext" aria-label="Next chapter">▶</button>
+    </div>
+  </div>
+  <div class="rpane rrecord" id="paneRecord">
   <div class="clock" id="recClock">0:00</div>
   <div class="meter" id="recMeter"></div>
   <div class="marklog" id="recLog">Tap a button below when a verse is read or a song starts.</div>
@@ -384,6 +436,7 @@ ul.clean li { margin: 5px 0; }
     <p>Tagged at this moment. It covers the readings after it, and earlier ones too if nothing else was said.</p>
     <div class="vchips" id="recVersionChips"></div>
     <div class="row" style="margin-top:12px"><button class="toss" id="recVersionCancel" style="background:rgba(255,255,255,.08);color:#f6e8d2">Cancel</button></div>
+  </div>
   </div>
   <div class="ctl">
     <button class="pause" id="recPause"><svg class="i"><use href="#i-pause"/></svg><span>Pause</span></button>
@@ -962,6 +1015,7 @@ function itemSheet(it) {
         ${VERSIONS.map((v) => `<option value="${v}"${cur === v ? ' selected' : ''}>${v}</option>`).join('')}</select>
         <div class="help">Forgot to tap Version while recording? Pick it here and this capture is re-read with it.</div></label>`;
     })() : ''}
+    ${it.transcript && it.text ? `<div class="sub">Your notes</div><div class="transcript" style="max-height:30vh">${esc(it.text)}</div>` : ''}
     ${words ? `<div class="sub">${it.transcript ? 'What was said' : 'Text'}</div><div class="transcript" id="iWords">${esc(words)}${it.longTranscript ? '\n\n…' : ''}</div>${it.longTranscript ? '<p class="center"><button class="sbtn" id="iFull">Show the full transcript</button></p>' : ''}` : ''}
     <div class="sub">What is it?</div>
     <div class="chips" id="iLabel">${Object.keys(LABELS).map((k) => `<button class="chip${it.label === k ? ' on' : ''}" data-l="${k}">${icon(LABELS[k].i)}${LABELS[k].l}</button>`).join('')}</div>
@@ -1087,6 +1141,11 @@ async function startRecording(g, label) {
     : label === 'song' ? 'Hold the phone toward the singing. 15–30 seconds is plenty.'
     : label === 'verse' ? 'Record while the scripture is read. Tap Version if she named it before you started.' : 'Record while the announcements are made.';
   $('recHint').textContent = label === 'message' ? 'The screen stays on while recording. Every few seconds is saved on this phone, so nothing is lost.' : 'Saved on this phone as it records.';
+  $('recNotes').value = ''; $('recNoteCount').textContent = '';
+  R.bible = null; $('bRef').value = ''; $('bAct').classList.add('hidden');
+  $('bBody').innerHTML = '<p class="bempty">Look up a verse or a whole chapter to read along. Recording keeps going.</p>';
+  bibleTranslations();
+  showRecPane('record');
   $('vRec').classList.remove('hidden', 'paused');
   $('recState').textContent = 'RECORDING';
   $('recPause').querySelector('span').textContent = 'Pause';
@@ -1097,7 +1156,80 @@ async function startRecording(g, label) {
   buzz(30);
 }
 function elapsed() { return ((R.pauseAt || Date.now()) - R.start - R.paused) / 1000; }
-function tick() { $('recClock').textContent = mmss(elapsed()); }
+function tick() { const t = mmss(elapsed()); $('recClock').textContent = t; $('recMini').textContent = t; }
+
+// ---- Recorder tabs: Record / Notes / Bible. The recording keeps going on every tab. ----
+function showRecPane(p) {
+  ['record', 'notes', 'bible'].forEach((k) => {
+    $('pane' + k[0].toUpperCase() + k.slice(1)).classList.toggle('hidden', k !== p);
+    document.querySelector(`#recTabs [data-rp="${k}"]`).classList.toggle('on', k === p);
+  });
+  $('vRec').classList.toggle('onpane', p !== 'record');
+  if (p === 'notes') {
+    const ta = $('recNotes');
+    if (!ta.value.trim()) ta.value = '[' + mmss(elapsed()) + '] ';
+    setTimeout(() => { ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length; }, 50);
+  }
+  if (p === 'bible' && !R.bible) setTimeout(() => $('bRef').focus(), 50);
+}
+
+let notesSaveT = null;
+function saveNotesSoon() {
+  clearTimeout(notesSaveT);
+  notesSaveT = setTimeout(() => { if (R.id) Rec.saveMeta({ id: R.id, text: $('recNotes').value }, true); }, 600);
+  const n = $('recNotes').value.split('\n').filter((l) => l.replace(/^\[\d+:\d\d(?::\d\d)?\]\s*/, '').trim()).length;
+  $('recNoteCount').textContent = n ? n : '';
+}
+function appendNote(line) {
+  const ta = $('recNotes');
+  const cur = ta.value.replace(/\n?\[\d+:\d\d(?::\d\d)?\]\s*$/, ''); // drop an empty stamped line at the end
+  ta.value = (cur.trim() ? cur.replace(/\s*$/, '') + '\n' : '') + '[' + mmss(elapsed()) + '] ' + line + '\n[' + mmss(elapsed()) + '] ';
+  saveNotesSoon();
+}
+
+// ---- Bible reader inside the recorder ----
+function bibleTranslations() {
+  const s = S.settings || {};
+  const list = [['kjv', 'KJV'], ['nlt', 'NLT'], ['msg', 'MSG'], ['web', 'WEB'], ['asv', 'ASV'], ['bbe', 'BBE']]
+    .filter(([k]) => (k !== 'nlt' && k !== 'msg') || s.licensedReady);
+  $('bTr').innerHTML = list.map(([k, l]) => `<option value="${k}"${(s.translation || 'kjv') === k ? ' selected' : ''}>${l}</option>`).join('');
+}
+async function bibleLookup(ref) {
+  ref = String(ref || '').trim();
+  if (!ref) return;
+  $('bRef').value = ref; $('bRef').blur();
+  $('bBody').innerHTML = '<p class="bempty"><span class="spin"></span></p>';
+  try {
+    const v = (await api('verse', { reference: ref, translation: $('bTr').value })).verse;
+    if (!v || !v.text) throw new Error('none');
+    R.bible = { ref: v.reference || ref };
+    if (v.fumsToken) { Fums.add(v.fumsToken); Fums.flush(); }
+    const tagged = (R.markers || []).filter((m) => m.label === 'version').map((m) => m.note).pop();
+    const order = [tagged].concat(READ_IN).filter((x, i, a) => x && x !== String(v.translation).toUpperCase() && a.indexOf(x) === i);
+    $('bBody').innerHTML = `<h3>${esc(v.reference || ref)}</h3><div class="btext">${verseText(v)}</div>
+      <div class="bmeta">${esc(v.translation || '')}${v.note ? ' · ' + esc(v.note) : ''}${v.copyright ? '<br>' + esc(v.copyright) : ''}</div>
+      <div class="readin"><span>Read in</span>${order.map((x) => `<a class="rin" href="${esc(gatewayUrl(v.reference || ref, x))}" target="_blank" rel="noopener">${x}</a>`).join('')}</div>`;
+    $('bBody').scrollTop = 0;
+    $('bAct').classList.remove('hidden');
+    $('bMark').textContent = 'She’s reading this now';
+  } catch (e) {
+    R.bible = null; $('bAct').classList.add('hidden');
+    $('bBody').innerHTML = `<p class="bempty">${e.message === 'none' ? 'Couldn’t find “' + esc(ref) + '”. Try “John 3:16” or “Psalm 23”.' : esc(errText(e))}</p>`;
+  }
+}
+function bibleStep(dir) {
+  const m = /^(.+?)\s+(\d+)/.exec((R.bible && R.bible.ref) || $('bRef').value);
+  if (!m) return;
+  const ch = Number(m[2]) + dir;
+  if (ch >= 1) bibleLookup(m[1] + ' ' + ch);
+}
+function bibleMark() {
+  if (!R.bible || !R.rec) return;
+  addMark('verse', R.bible.ref);
+  appendNote('📖 ' + R.bible.ref);
+  $('bMark').textContent = 'Marked at ' + mmss(elapsed()) + ' ✓';
+  buzz(20);
+}
 function meter(stream) {
   const bars = 28;
   $('recMeter').innerHTML = '<i></i>'.repeat(bars);
@@ -1202,7 +1334,9 @@ async function stopRecording() {
   R.stream.getTracks().forEach((t) => t.stop());
   clearInterval(R.timer); cancelAnimationFrame(R.raf); try { R.ctx && R.ctx.close(); } catch (e) {}
   try { R.wake && R.wake.release(); } catch (e) {}
-  await Rec.saveMeta({ id, markers: R.markers, durationSec: dur, done: true }, true);
+  clearTimeout(notesSaveT);
+  const notes = $('recNotes').value.split('\n').filter((l) => l.replace(/^\[\d+:\d\d(?::\d\d)?\]\s*/, '').trim()).join('\n');
+  await Rec.saveMeta({ id, markers: R.markers, durationSec: dur, text: notes, done: true }, true);
   R.rec = null;
   $('vRec').classList.add('hidden'); $('recVersions').classList.add('hidden'); $('recConfirm').classList.add('hidden');
   if (dur < 2) { await Rec.remove(id); return toast('Too short — nothing saved.'); }
@@ -1258,7 +1392,7 @@ async function flushOutbox() {
     renderOutbox(list);
     for (const m of list) {
       try {
-        if (!m.fileId && !m.text) {
+        if (!m.fileId && m.mime) { // has audio / a file still on this phone (notes ride along in m.text)
           const blob = await Rec.blob(m.id, m.mime);
           if (!blob.size) { await Rec.remove(m.id); continue; }
           const name = (m.name || (m.label + ' ' + new Date(m.startedAt).toISOString().slice(0, 16).replace(/[:T]/g, '.'))) + (m.name ? '' : ext(m.mime));
@@ -1578,6 +1712,22 @@ document.querySelectorAll('[data-mark]').forEach((b) => b.onclick = () => addMar
 $('recPause').onclick = togglePause;
 $('recStop').onclick = stopRecording;
 $('recCancel').onclick = askCancel;
+document.querySelectorAll('#recTabs [data-rp]').forEach((b) => b.onclick = () => showRecPane(b.dataset.rp));
+$('recNotes').addEventListener('input', saveNotesSoon);
+$('recNotes').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.shiftKey) return; // Enter starts a new line stamped with the time
+  e.preventDefault();
+  const ta = $('recNotes'), s = ta.selectionStart, ins = '\n[' + mmss(elapsed()) + '] ';
+  ta.value = ta.value.slice(0, s) + ins + ta.value.slice(ta.selectionEnd);
+  ta.selectionStart = ta.selectionEnd = s + ins.length;
+  saveNotesSoon();
+});
+$('bGo').onclick = () => bibleLookup($('bRef').value);
+$('bRef').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); bibleLookup($('bRef').value); } });
+$('bTr').onchange = () => { if (R.bible) bibleLookup(R.bible.ref); };
+$('bPrev').onclick = () => bibleStep(-1);
+$('bNext').onclick = () => bibleStep(1);
+$('bMark').onclick = bibleMark;
 $('recVersion').onclick = pickVersion;
 $('recVersionCancel').onclick = () => $('recVersions').classList.add('hidden');
 $('recKeep').onclick = keepRecording;
@@ -1696,6 +1846,12 @@ const Demo = (() => {
     updateAction(p) { const a = db.actions.find((x) => x.id === p.id); Object.assign(a, p.patch); return { action: a }; },
     addAction(p) { const a = Object.assign({ id: id(), gatheringId: p.gatheringId, status: 'suggested', calendarEventId: '', briefingTaskId: '' }, p.action); db.actions.push(a); return { action: a }; },
     emailRecap() { return { sent: true }; },
+    async verse(p) {
+      await sleep(400);
+      const t = { 'habakkuk 2': '1 I will stand upon my watch, and set me upon the tower, and will watch to see what he will say unto me. 2 And the LORD answered me, and said, Write the vision, and make it plain upon tables, that he may run that readeth it. 3 For the vision is yet for an appointed time, but at the end it shall speak, and not lie: though it tarry, wait for it; because it will surely come, it will not tarry.',
+        'habakkuk 3': '1 A prayer of Habakkuk the prophet upon Shigionoth. 2 O LORD, I have heard thy speech, and was afraid.' }[String(p.reference).toLowerCase()];
+      return { verse: t ? { reference: p.reference.replace(/^\w/, (c) => c.toUpperCase()), translation: String(p.translation || 'kjv').toUpperCase(), text: t } : null };
+    },
     inboxGathering() { let g = db.gatherings.find((x) => x.kind === 'inbox'); if (!g) { g = { id: id(), kind: 'inbox', title: 'Messages & news', date: todayYmd(), status: 'open', summary: {}, notes: '', updatedAt: new Date().toISOString() }; db.gatherings.push(g); } return { gathering: g }; },
     refreshVerses(p) { const g = db.gatherings.find((x) => x.id === p.id); g.summary.translationCode = db.settings.translation; return { gathering: g, items: db.items.filter((i) => i.gatheringId === g.id) }; },
     saveSettings(p) { Object.assign(db.settings, p.settings); return { settings: db.settings }; },
