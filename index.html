@@ -232,6 +232,14 @@ ul.clean li { margin: 5px 0; }
 .rec .ctl button { flex: 1; height: 58px; border-radius: 999px; font-weight: 600; font-size: 16px; display: flex; gap: 8px; align-items: center; justify-content: center; }
 .rec .ctl .pause { background: rgba(255,255,255,.1); }
 .rec .ctl .stop { background: #f4e3c4; color: #3a1f15; }
+.rec .recx { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.1); color: #f6e8d2; display: grid; place-items: center; flex: none; }
+.recconfirm { position: absolute; left: 16px; right: 16px; top: calc(80px + env(safe-area-inset-top)); z-index: 2; background: #2a1a13; border: 1px solid rgba(255,255,255,.14);
+  border-radius: 20px; padding: 18px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+.recconfirm b { font: 600 19px var(--serif); display: block; }
+.recconfirm p { margin: 6px 0 14px; opacity: .8; font-size: 14.5px; }
+.recconfirm button { height: 50px; border-radius: 999px; font-weight: 600; }
+.recconfirm .keep { background: #f4e3c4; color: #3a1f15; }
+.recconfirm .toss { background: rgba(255,90,69,.18); color: #ff8b78; }
 .rec .hint { text-align: center; font-size: 12.5px; opacity: .55; margin-top: 12px; }
 
 /* ---------- toast & misc ---------- */
@@ -342,6 +350,12 @@ ul.clean li { margin: 5px 0; }
 <div class="rec hidden" id="vRec">
   <div class="head">
     <div class="t"><span class="live"><i></i><span id="recState">RECORDING</span></span><b id="recTitle">The message</b><small id="recTarget"></small></div>
+    <button class="recx" id="recCancel" aria-label="Cancel recording"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="recconfirm hidden" id="recConfirm">
+    <b>Throw this recording away?</b>
+    <p id="recConfirmText">Nothing will be saved.</p>
+    <div class="row"><button class="keep" id="recKeep">Keep recording</button><button class="toss" id="recToss">Discard</button></div>
   </div>
   <div class="clock" id="recClock">0:00</div>
   <div class="meter" id="recMeter"></div>
@@ -1068,6 +1082,39 @@ function togglePause() {
   }
   buzz(15);
 }
+/** X on the recorder: asks first (it pauses meanwhile), then throws the recording away. */
+let pausedForConfirm = false;
+function askCancel() {
+  if (!R.rec) return;
+  pausedForConfirm = R.rec.state === 'recording';
+  if (pausedForConfirm) togglePause();
+  const secs = Math.round(elapsed());
+  $('recConfirmText').textContent = secs >= 60 ? 'The ' + mmss(secs) + ' you recorded won’t be saved.' : 'Nothing will be saved.';
+  $('recConfirm').classList.remove('hidden');
+  buzz(15);
+}
+function keepRecording() {
+  $('recConfirm').classList.add('hidden');
+  if (pausedForConfirm && R.rec && R.rec.state === 'paused') togglePause();
+  pausedForConfirm = false;
+}
+async function cancelRecording() {
+  if (!R.rec) return;
+  const rec = R.rec, id = R.id;
+  R.rec = null;
+  rec.ondataavailable = null;
+  try { rec.stop(); } catch (e) {}
+  R.stream.getTracks().forEach((t) => t.stop());
+  clearInterval(R.timer); cancelAnimationFrame(R.raf); try { R.ctx && R.ctx.close(); } catch (e) {}
+  try { R.wake && R.wake.release(); } catch (e) {}
+  R.wake = null; pausedForConfirm = false;
+  await sleep(150);
+  await Rec.remove(id);
+  $('recConfirm').classList.add('hidden');
+  $('vRec').classList.add('hidden');
+  toast('Recording discarded');
+}
+
 async function stopRecording() {
   if (!R.rec) return;
   const rec = R.rec, id = R.id, dur = Math.round(elapsed());
@@ -1422,6 +1469,9 @@ document.querySelectorAll('#gTabs button').forEach((b) => b.onclick = () => { S.
 document.querySelectorAll('[data-mark]').forEach((b) => b.onclick = () => addMark(b.dataset.mark));
 $('recPause').onclick = togglePause;
 $('recStop').onclick = stopRecording;
+$('recCancel').onclick = askCancel;
+$('recKeep').onclick = keepRecording;
+$('recToss').onclick = cancelRecording;
 $('filePhoto').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length && pendingPhotoG) { queueFiles(pendingPhotoG, f, { label: 'announcement', source: 'app' }); toast('Photo saved. Uploading…'); } };
 $('fileAny').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length && pendingFileG) shareSheetFor(pendingFileG, f); };
 function shareSheetFor(g, files) { S.target = g; shareSheet(files, ''); }
