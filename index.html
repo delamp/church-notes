@@ -173,6 +173,27 @@ ul.clean li { margin: 5px 0; }
 .song .t small { color: var(--ink3); }
 .song a { font-size: 13px; font-weight: 600; text-decoration: none; padding: 6px 10px; border-radius: 999px; background: var(--paper2); color: var(--ink2); }
 
+/* church songs */
+.libcard { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px; text-align: left; margin-bottom: 6px; }
+.libcard .note { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--gold) 18%, transparent); color: var(--gold); flex: none; }
+.libcard .t { flex: 1; }
+.libcard .t b { display: block; font: 600 17px var(--serif); }
+.libcard .t small { color: var(--ink3); font-size: 13px; }
+.libcard .chev { transform: rotate(180deg); color: var(--ink3); width: 18px; height: 18px; }
+.songsearch { width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--paper); outline: none; margin-top: 6px; }
+.scard { padding: 14px 16px; text-align: left; width: 100%; }
+.scard .top2 { display: flex; gap: 10px; align-items: flex-start; }
+.scard .top2 .t { flex: 1; min-width: 0; }
+.scard b.title { display: block; font: 600 18px/1.25 var(--serif); }
+.scard .by { color: var(--ink2); font-size: 14px; }
+.scard p.desc { margin: 8px 0 0; color: var(--ink2); font-size: 14.5px; line-height: 1.5; }
+.scard .sungline { margin-top: 8px; font-size: 12.5px; color: var(--ink3); }
+.scard .links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.scard .links a { font: 600 13px var(--sans); text-decoration: none; padding: 7px 12px; border-radius: 999px; background: var(--paper2); color: var(--ink2); }
+.scard .links a.lyr { background: color-mix(in srgb, var(--wine) 14%, transparent); color: var(--wine); }
+.fav { font-size: 22px; line-height: 1; color: var(--ink3); padding: 2px 4px; }
+.fav.on { color: var(--wine); }
+
 /* captures */
 .icard { padding: 13px 14px; display: flex; gap: 12px; text-align: left; width: 100%; align-items: flex-start; }
 .ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--paper2); color: var(--wine); flex: none; }
@@ -365,6 +386,12 @@ ul.clean li { margin: 5px 0; }
       <button class="uploadbtn" id="btnUpload"><svg class="i"><use href="#i-phone"/></svg><span><b>Upload a voicemail or file</b><small>Claude figures out what it is and files it</small></span></button>
     </section>
 
+    <button class="card libcard" id="btnSongs">
+      <span class="note"><svg class="i"><use href="#i-music"/></svg></span>
+      <span class="t"><b>Church Songs</b><small id="songCountLabel">Every song sung, with lyrics links</small></span>
+      <svg class="i chev"><use href="#i-back"/></svg>
+    </button>
+
     <div id="upcomingWrap" class="hidden">
       <div class="sec"><h2>Coming up</h2></div>
       <div class="list" id="upcoming"></div>
@@ -391,6 +418,24 @@ ul.clean li { margin: 5px 0; }
     <div id="gBody"></div>
   </main>
   <button class="fab" id="btnAdd"><svg class="i"><use href="#i-plus"/></svg>Capture</button>
+</div>
+
+<!-- ================= CHURCH SONGS ================= -->
+<div id="vSongs" class="hidden">
+  <header class="top">
+    <button class="iconbtn" id="btnSongsBack" aria-label="Back"><svg class="i"><use href="#i-back"/></svg></button>
+    <div class="toptitle"><b>Church Songs</b><small id="songsSub"></small></div>
+  </header>
+  <main class="wrap">
+    <input class="songsearch" id="songSearch" placeholder="Search songs or artists" autocomplete="off">
+    <div class="chips" id="songSort" style="margin:10px 0 14px">
+      <button class="chip on" data-sort="recent">Recent</button>
+      <button class="chip" data-sort="most">Most sung</button>
+      <button class="chip" data-sort="az">A–Z</button>
+      <button class="chip" data-sort="fav">♥ Favorites</button>
+    </div>
+    <div class="list" id="songList"><div class="card empty"><span class="spin"></span></div></div>
+  </main>
 </div>
 
 <!-- ================= RECORDER ================= -->
@@ -640,6 +685,8 @@ function renderHome() {
   $('heroTitle').innerHTML = sunday ? (hour < 12 ? 'Good morning. <em>Ready for church?</em>' : hour < 17 ? 'Sunday notes, <em>all in one place.</em>' : 'What did the Word <em>say today?</em>')
     : 'Keep every word <em>from church.</em>';
   renderTarget();
+  const n = h.songCount || 0;
+  $('songCountLabel').textContent = n ? n + ' song' + (n > 1 ? 's' : '') + ' · lyrics, YouTube, Spotify' : 'Every song sung, with lyrics links';
   // coming up
   const up = (h.upcoming || []).slice(0, 6);
   $('upcomingWrap').classList.toggle('hidden', !up.length);
@@ -766,7 +813,7 @@ function notesHtml() {
     H.push(`<div class="sec"><h2>Scripture</h2></div><div class="list">${s.verses.map(verseCard).join('')}</div>`);
   }
   if ((s.songs || []).length) {
-    H.push(`<div class="sec"><h2>Songs</h2></div><div class="list">${s.songs.map(songCard).join('')}</div>`);
+    H.push(`<div class="sec"><h2>Songs</h2><button data-songs-go>All church songs</button></div><div class="list">${s.songs.map(songCard).join('')}</div>`);
   }
   const ann = S.actions.filter((a) => a.status !== 'dismissed');
   if (ann.length) H.push(`<div class="sec"><h2>Announcements</h2><button data-tab-go="dates">All dates</button></div><div class="list">${ann.slice(0, 5).map(actionCard).join('')}</div>`);
@@ -820,6 +867,7 @@ function songCard(x) {
   const q = encodeURIComponent([x.title, x.artist].filter(Boolean).join(' '));
   return `<div class="card song"><span class="note">${icon('i-music')}</span>
     <div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist || '')}${x.confident === false ? ' · best guess' : ''}</small></div>
+    <a href="${esc(x.lyrics || 'https://www.google.com/search?q=' + encodeURIComponent('"' + x.title + '" ' + (x.artist || '') + ' lyrics'))}" target="_blank" rel="noopener">Lyrics</a>
     <a href="${esc(x.youtube || 'https://www.youtube.com/results?search_query=' + q)}" target="_blank" rel="noopener">YouTube</a>
     <a href="${esc(x.spotify || 'https://open.spotify.com/search/' + q)}" target="_blank" rel="noopener">Spotify</a>
   </div>`;
@@ -947,6 +995,7 @@ function bindGathering(body) {
   body.querySelectorAll('[data-item]').forEach((b) => b.onclick = () => itemSheet(S.items.find((x) => x.id === b.dataset.item)));
   body.querySelectorAll('[data-tab-go]').forEach((b) => b.onclick = () => { S.tab = b.dataset.tabGo; renderGathering(); scrollTo(0, 0); });
   bindVerses(body);
+  body.querySelectorAll('[data-songs-go]').forEach((b) => b.onclick = openSongs);
   const sum = body.querySelector('#btnSum') || body.querySelector('#btnResum');
   if (sum) sum.onclick = buildSummary;
   const add = body.querySelector('#btnAddDate');
@@ -1700,13 +1749,98 @@ function closeSheet() {
   sh.classList.remove('show'); sc.classList.remove('show');
   setTimeout(() => { if (!sh.classList.contains('show')) { sh.classList.add('hidden'); sc.classList.add('hidden'); } }, 260);
 }
-function show(id) { ['vHome', 'vGathering'].forEach((v) => $(v).classList.toggle('hidden', v !== id)); scrollTo(0, 0); }
+function show(id) { ['vHome', 'vGathering', 'vSongs'].forEach((v) => $(v).classList.toggle('hidden', v !== id)); scrollTo(0, 0); }
+
+// ====================================================================================
+// Church Songs
+// ====================================================================================
+const SG = { list: null, sort: 'recent', q: '' };
+async function openSongs() {
+  show('vSongs');
+  history.pushState({ v: 'songs' }, '', '?songs=1');
+  if (!SG.list) $('songList').innerHTML = '<div class="card empty"><span class="spin"></span></div>';
+  else renderSongs();
+  try {
+    const r = await api('songs');
+    SG.list = r.songs; renderSongs();
+    if (r.missing) api('describeMissing').then((x) => { SG.list = x.songs; if (!$('vSongs').classList.contains('hidden')) renderSongs(); }).catch(() => {});
+  } catch (e) { $('songList').innerHTML = `<div class="card empty"><h2>Can’t load songs.</h2><p>${esc(errText(e))}</p></div>`; }
+}
+function renderSongs() {
+  const all = SG.list || [];
+  $('songsSub').textContent = all.length ? all.length + ' song' + (all.length > 1 ? 's' : '') : '';
+  const q = SG.q.trim().toLowerCase();
+  let list = all.filter((s) => !q || (s.title + ' ' + (s.artist || '') + ' ' + (s.description || '') + ' ' + (s.notes || '')).toLowerCase().includes(q));
+  if (SG.sort === 'fav') list = list.filter((s) => s.favorite);
+  const by = { recent: (a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen)) || b.times - a.times,
+    most: (a, b) => b.times - a.times || String(b.lastSeen).localeCompare(String(a.lastSeen)),
+    az: (a, b) => a.title.localeCompare(b.title), fav: (a, b) => a.title.localeCompare(b.title) }[SG.sort];
+  list.sort(by);
+  $('songList').innerHTML = list.length ? list.map(songLibCard).join('') : `<div class="card empty"><h2>${all.length ? 'No matches.' : 'No songs yet.'}</h2><p>${all.length ? 'Try another search.' : 'Songs land here automatically when you record a service or tap <b>Song</b> on Sunday.'}</p></div>`;
+  $('songList').querySelectorAll('[data-song]').forEach((c) => c.onclick = (e) => {
+    if (e.target.closest('a')) return;
+    if (e.target.closest('[data-fav]')) return toggleFav(c.dataset.song);
+    songSheet(SG.list.find((s) => s.id === c.dataset.song));
+  });
+}
+function songLibCard(s) {
+  const last = s.lastSeen ? fmtDate(s.lastSeen, { month: 'short', day: 'numeric' }) : '';
+  return `<div class="card scard" data-song="${esc(s.id)}">
+    <div class="top2"><div class="t"><b class="title">${esc(s.title)}</b><span class="by">${esc(s.artist || '')}${s.unsure ? ' · best guess' : ''}</span></div>
+      <button class="fav${s.favorite ? ' on' : ''}" data-fav aria-label="Favorite">${s.favorite ? '♥' : '♡'}</button></div>
+    ${s.description ? `<p class="desc">${esc(s.description)}</p>` : '<p class="desc muted">Description coming…</p>'}
+    <div class="sungline">Sung ${s.times || 1} time${(s.times || 1) > 1 ? 's' : ''}${last ? ' · last ' + esc(last) : ''}${s.notes ? ' · 📝 ' + esc(s.notes.slice(0, 40)) : ''}</div>
+    <div class="links"><a class="lyr" href="${esc(s.lyrics)}" target="_blank" rel="noopener">🎤 Lyrics</a><a href="${esc(s.youtube)}" target="_blank" rel="noopener">YouTube</a><a href="${esc(s.spotify)}" target="_blank" rel="noopener">Spotify</a></div>
+  </div>`;
+}
+async function toggleFav(id) {
+  const s = SG.list.find((x) => x.id === id); if (!s) return;
+  s.favorite = !s.favorite; renderSongs(); buzz(10);
+  try { const r = await api('updateSong', { id, patch: { favorite: s.favorite } }); Object.assign(s, r.song); } catch (e) { s.favorite = !s.favorite; renderSongs(); toast(errText(e)); }
+}
+function songSheet(s) {
+  if (!s) return;
+  openSheet(`<h2>${esc(s.title)}</h2><p class="lead">${esc(s.artist || '')}${s.unsure ? ' · best guess from what was heard' : ''}</p>
+    ${s.description ? `<p>${esc(s.description)}</p>` : ''}
+    <div class="scard" style="padding:0"><div class="links"><a class="lyr" href="${esc(s.lyrics)}" target="_blank" rel="noopener">🎤 Lyrics</a><a href="${esc(s.youtube)}" target="_blank" rel="noopener">YouTube</a><a href="${esc(s.spotify)}" target="_blank" rel="noopener">Spotify</a></div></div>
+    <div class="sub">Sung at</div>
+    <div class="menu">${(s.sung || []).map((g) => `<button data-g="${esc(g.id)}">${icon(g.kind === 'meeting' ? 'i-people' : 'i-cross')}<span>${esc(g.title)}<small>${esc(fmtDate(g.date))}</small></span></button>`).join('') || '<p class="muted">—</p>'}</div>
+    <label class="field"><span>Your note</span><textarea id="sgNote" style="min-height:70px" placeholder="Choir sang this at Easter, my mom’s favorite…">${esc(s.notes || '')}</textarea></label>
+    <details style="margin:6px 0 12px"><summary class="muted" style="font-size:13.5px">Wrong song? Fix the name</summary>
+      <div class="row" style="margin-top:8px"><label class="field"><span>Title</span><input id="sgTitle" value="${esc(s.title)}"></label><label class="field"><span>Artist / writer</span><input id="sgArtist" value="${esc(s.artist || '')}"></label></div></details>
+    <div class="row"><button class="pbtn" id="sgSave" style="justify-content:center">Save</button></div>
+    <div class="menu" style="margin-top:8px"><button class="danger" id="sgDel">${icon('i-trash')}<span>Remove from Church Songs</span></button></div>`, (el) => {
+    el.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { closeSheet(); openGathering(b.dataset.g, 'notes'); });
+    el.querySelector('#sgSave').onclick = async () => {
+      const patch = { notes: el.querySelector('#sgNote').value };
+      const t = el.querySelector('#sgTitle').value.trim(), a = el.querySelector('#sgArtist').value.trim();
+      if (t && t !== s.title) { patch.title = t; patch.description = ''; }
+      if (a !== (s.artist || '')) patch.artist = a;
+      try { const r = await api('updateSong', { id: s.id, patch }); Object.assign(s, r.song); closeSheet(); renderSongs(); toast('Saved');
+        if (patch.title) api('describeMissing').then((x) => { SG.list = x.songs; renderSongs(); }).catch(() => {}); }
+      catch (e) { toast(errText(e)); }
+    };
+    el.querySelector('#sgDel').onclick = async () => {
+      if (!confirm('Remove “' + s.title + '” from Church Songs?')) return;
+      try { await api('deleteSong', { id: s.id }); SG.list = SG.list.filter((x) => x.id !== s.id); closeSheet(); renderSongs(); } catch (e) { toast(errText(e)); }
+    };
+  });
+}
 function goHome() { S.g = null; show('vHome'); history.replaceState(null, '', location.pathname); loadHome(); }
 
 $('scrim').onclick = closeSheet;
 $('btnSettings').onclick = settingsSheet;
+$('btnSongs').onclick = openSongs;
+$('btnSongsBack').onclick = () => { if (history.state && history.state.v === 'songs') history.back(); else goHome(); };
+$('songSearch').addEventListener('input', (e) => { SG.q = e.target.value; renderSongs(); });
+document.querySelectorAll('#songSort [data-sort]').forEach((b) => b.onclick = () => {
+  SG.sort = b.dataset.sort; document.querySelectorAll('#songSort .chip').forEach((x) => x.classList.toggle('on', x === b)); renderSongs();
+});
 $('btnBack').onclick = () => { if (history.state && history.state.v === 'g') history.back(); else goHome(); };
-window.addEventListener('popstate', () => { if (!$('sheet').classList.contains('hidden')) closeSheet(); if (!$('vGathering').classList.contains('hidden')) goHome(); });
+window.addEventListener('popstate', () => {
+  if (!$('sheet').classList.contains('hidden')) closeSheet();
+  if (!$('vGathering').classList.contains('hidden') || !$('vSongs').classList.contains('hidden')) goHome();
+});
 $('btnGMenu').onclick = gatheringMenu;
 $('btnAdd').onclick = () => captureMenu(S.g && S.g.id);
 $('btnTarget').onclick = () => pickTarget();
@@ -1858,6 +1992,21 @@ const Demo = (() => {
     updateAction(p) { const a = db.actions.find((x) => x.id === p.id); Object.assign(a, p.patch); return { action: a }; },
     addAction(p) { const a = Object.assign({ id: id(), gatheringId: p.gatheringId, status: 'suggested', calendarEventId: '', briefingTaskId: '' }, p.action); db.actions.push(a); return { action: a }; },
     emailRecap() { return { sent: true }; },
+    songs() {
+      if (!db.songs) {
+        const q = (t, a) => encodeURIComponent([t, a].join(' '));
+        const mk = (id, title, artist, description, times, last) => ({ id, title, artist, description, times, lastSeen: last, favorite: false, notes: '',
+          sung: [{ id: 'g1', title: 'Sunday Service', date: last, kind: 'sunday' }], lyrics: 'https://www.google.com/search?q=' + encodeURIComponent('"' + title + '" ' + artist + ' lyrics'),
+          youtube: 'https://www.youtube.com/results?search_query=' + q(title, artist), spotify: 'https://open.spotify.com/search/' + q(title, artist) });
+        db.songs = [mk('s1', 'Way Maker', 'Sinach', 'A worship anthem declaring God as the one who makes a way, performs miracles and keeps promises. Written by Nigerian gospel artist Sinach and released in 2015.', 4, d0),
+          mk('s2', 'Great Is Thy Faithfulness', 'Thomas Chisholm', 'A hymn of thanks for God’s faithfulness and new mercies every morning, inspired by Lamentations 3. Words by Thomas Chisholm (1923), music by William Runyan.', 2, d0),
+          mk('s3', 'Goodness of God', 'Bethel Music', 'A song of gratitude for God’s goodness and faithfulness through every season of life. Released by Bethel Music in 2019.', 1, d0)];
+      }
+      return { songs: db.songs, missing: 0 };
+    },
+    describeMissing() { return { songs: db.songs || [] }; },
+    updateSong(p) { const s = db.songs.find((x) => x.id === p.id); Object.assign(s, p.patch); return { song: s }; },
+    deleteSong(p) { db.songs = db.songs.filter((x) => x.id !== p.id); return {}; },
     async verse(p) {
       await sleep(400);
       const t = { 'habakkuk 2': '1 I will stand upon my watch, and set me upon the tower, and will watch to see what he will say unto me. 2 And the LORD answered me, and said, Write the vision, and make it plain upon tables, that he may run that readeth it. 3 For the vision is yet for an appointed time, but at the end it shall speak, and not lie: though it tarry, wait for it; because it will surely come, it will not tarry.',
@@ -1887,6 +2036,7 @@ if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.
   Rec.all().then((l) => renderOutbox(l)).then(() => flushOutbox()).catch(() => {});
   if (qs.get('shared')) { history.replaceState(null, '', location.pathname); takeShare(); }
   else if (qs.get('g')) openGathering(qs.get('g'));
+  else if (qs.get('songs')) openSongs();
   else if (qs.get('go')) { history.replaceState(null, '', location.pathname); doQuick(qs.get('go')); }
 })();
 </script>
