@@ -873,8 +873,9 @@ const Fums = (() => {
 })();
 function songCard(x) {
   const q = encodeURIComponent([x.title, x.artist].filter(Boolean).join(' '));
-  return `<div class="card song"><span class="note">${icon('i-music')}</span>
-    <div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist || '')}${x.confident === false ? ' · best guess' : ''}</small></div>
+  const unk = x.confident === false || /^(unknown|unidentified|untitled)\b/i.test(x.title || '');
+  return `<div class="card song" data-stitle="${esc(x.title)}" role="button" style="cursor:pointer"><span class="note">${icon('i-music')}</span>
+    <div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist || '')}${unk ? `${x.artist ? ' · ' : ''}<span style="color:var(--gold)">Tap to identify</span>` : ''}</small></div>
     <a href="${esc(x.lyrics || 'https://www.google.com/search?q=' + encodeURIComponent('"' + x.title + '" ' + (x.artist || '') + ' lyrics'))}" target="_blank" rel="noopener">Lyrics</a>
     <a href="${esc(x.youtube || 'https://www.youtube.com/results?search_query=' + q)}" target="_blank" rel="noopener">YouTube</a>
     <a href="${esc(x.spotify || 'https://open.spotify.com/search/' + q)}" target="_blank" rel="noopener">Spotify</a>
@@ -1852,7 +1853,7 @@ function renderSongs() {
 function songLibCard(s) {
   const last = s.lastSeen ? fmtDate(s.lastSeen, { month: 'short', day: 'numeric' }) : '';
   return `<div class="card scard" data-song="${esc(s.id)}">
-    <div class="top2"><div class="t"><b class="title">${esc(s.title)}</b><span class="by">${esc(s.artist || '')}${s.unsure ? ' · best guess' : ''}</span></div>
+    <div class="top2"><div class="t"><b class="title">${esc(s.title)}</b><span class="by">${isUnknownSong(s) ? '<span style="color:var(--gold)">Not identified yet · tap to identify</span>' : esc(s.artist || '')}</span></div>
       <button class="fav${s.favorite ? ' on' : ''}" data-fav aria-label="Favorite">${s.favorite ? '♥' : '♡'}</button></div>
     ${s.description ? `<p class="desc">${esc(s.description)}</p>` : '<p class="desc muted">Description coming…</p>'}
     <div class="sungline">Sung ${s.times || 1} time${(s.times || 1) > 1 ? 's' : ''}${last ? ' · last ' + esc(last) : ''}${s.notes ? ' · 📝 ' + esc(s.notes.slice(0, 40)) : ''}</div>
@@ -1864,27 +1865,88 @@ async function toggleFav(id) {
   s.favorite = !s.favorite; renderSongs(); buzz(10);
   try { const r = await api('updateSong', { id, patch: { favorite: s.favorite } }); Object.assign(s, r.song); } catch (e) { s.favorite = !s.favorite; renderSongs(); toast(errText(e)); }
 }
-function songSheet(s) {
+/** Same key the backend uses to match a song in your notes to the one in Church Songs. */
+function songKey(t) { return String(t || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+const isUnknownSong = (s) => !!s && (s.unsure || /^(unknown|unidentified|untitled)\b/i.test(s.title || '') || /^unknown$/i.test(s.artist || ''));
+/** A song tapped in your notes or a capture: open it from Church Songs (where it can be identified or renamed). */
+async function openSongFromNotes(title, gid) {
+  try { if (!SG.list) SG.list = (await api('songs')).songs || []; } catch (e) { return toast(errText(e)); }
+  const k = songKey(title);
+  const s = SG.list.find((x) => songKey(x.title) === k && (!gid || (x.sung || []).some((g) => g.id === gid))) || SG.list.find((x) => songKey(x.title) === k);
+  if (!s) return toast('That song isn’t in Church Songs yet. Give it a minute and try again.');
+  songSheet(s, gid);
+}
+/** After a rename, the open Sunday's notes and captures show the new name. */
+async function refreshOpenGathering() {
+  if (!S.g) return;
+  try { const r = await api('gathering', { id: S.g.id }); if (S.g && S.g.id === r.gathering.id) { S.g = r.gathering; S.items = uniqItems(r.items); S.actions = r.actions; renderGathering(); } } catch (e) {}
+}
+function songSaved(r, gid) {
+  // the library: merged/split songs change the list, so swap in what came back
+  if (SG.list) {
+    SG.list = SG.list.filter((x) => x.id !== r.song.id && x.id !== r.mergedFrom && !(r.rest && x.id === r.rest.id));
+    SG.list.unshift(r.song);
+    if (r.rest) SG.list.push(r.rest);
+    if (r.mergedFrom) SG.list = SG.list.filter((x) => x.id !== r.mergedFrom);
+  }
+  if (!$('vSongs').classList.contains('hidden')) renderSongs();
+  refreshOpenGathering();
+}
+function songSheet(s, fromGid) {
   if (!s) return;
+  const unknown = isUnknownSong(s);
+  const many = (s.sung || []).length > 1;
+  const whichHtml = many ? `<label class="field" style="margin-top:8px"><span>Which time?</span><select id="sgOnly" style="appearance:auto">
+      <option value="">Every time it’s listed (${s.sung.length})</option>
+      ${s.sung.map((g) => `<option value="${esc(g.id)}"${g.id === fromGid ? ' selected' : ''}>Just ${esc(g.title)} · ${esc(fmtDate(g.date, { month: 'short', day: 'numeric' }))}</option>`).join('')}</select>
+      <div class="help">${unknown ? 'Different songs may have been lumped together here. Pick the service you mean.' : 'Pick one service if it was a different song that time.'}</div></label>` : '';
+  const nameHtml = `<div class="row" style="margin-top:8px"><label class="field"><span>Title</span><input id="sgTitle" value="${unknown ? '' : esc(s.title)}" placeholder="${unknown ? 'Song name' : ''}"></label>
+      <label class="field"><span>Artist / writer</span><input id="sgArtist" value="${/^unknown|unidentified/i.test(s.artist || '') ? '' : esc(s.artist || '')}" placeholder="If you know it"></label></div>`;
   openSheet(`<h2>${esc(s.title)}</h2><p class="lead">${esc(s.artist || '')}${s.unsure ? ' · best guess from what was heard' : ''}</p>
-    ${s.description ? `<p>${esc(s.description)}</p>` : ''}
-    <div class="scard" style="padding:0"><div class="links"><a class="lyr" href="${esc(s.lyrics)}" target="_blank" rel="noopener">🎤 Lyrics</a><a href="${esc(s.youtube)}" target="_blank" rel="noopener">YouTube</a><a href="${esc(s.spotify)}" target="_blank" rel="noopener">Spotify</a></div></div>
+    ${unknown ? `<div class="card" style="display:block;padding:14px 16px;margin:8px 0 12px;border-color:var(--gold)">
+      <b>Identify this song</b>
+      <p class="muted" style="margin:4px 0 8px;font-size:14px">Type a line you remember (the chorus is best), who sang it, or anything else. Claude will look it up.</p>
+      <label class="field"><textarea id="sgHint" style="min-height:70px" placeholder="e.g. “walk in the light, beautiful light” · the choir sang it before the offering"></textarea></label>
+      <div class="row" style="margin-top:8px"><button class="pbtn" id="sgFind" style="justify-content:center;flex:1">${icon('i-spark')}Find this song</button></div>
+      <div id="sgGuess"></div>
+      <div class="sub" style="margin-top:14px">Or type the name</div>${nameHtml}${whichHtml}
+    </div>` : ''}
+    ${s.description && !unknown ? `<p>${esc(s.description)}</p>` : ''}
+    ${unknown ? '' : `<div class="scard" style="padding:0"><div class="links"><a class="lyr" href="${esc(s.lyrics)}" target="_blank" rel="noopener">🎤 Lyrics</a><a href="${esc(s.youtube)}" target="_blank" rel="noopener">YouTube</a><a href="${esc(s.spotify)}" target="_blank" rel="noopener">Spotify</a></div></div>`}
     <div class="sub">Sung at</div>
     <div class="menu">${(s.sung || []).map((g) => `<button data-g="${esc(g.id)}">${icon(g.kind === 'meeting' ? 'i-people' : 'i-cross')}<span>${esc(g.title)}<small>${esc(fmtDate(g.date))}</small></span></button>`).join('') || '<p class="muted">—</p>'}</div>
     <label class="field"><span>Your note</span><textarea id="sgNote" style="min-height:70px" placeholder="Choir sang this at Easter, my mom’s favorite…">${esc(s.notes || '')}</textarea></label>
-    <details style="margin:6px 0 12px"><summary class="muted" style="font-size:13.5px">Wrong song? Fix the name</summary>
-      <div class="row" style="margin-top:8px"><label class="field"><span>Title</span><input id="sgTitle" value="${esc(s.title)}"></label><label class="field"><span>Artist / writer</span><input id="sgArtist" value="${esc(s.artist || '')}"></label></div></details>
+    ${unknown ? '' : `<details style="margin:6px 0 12px"><summary class="sbtn" style="display:inline-flex;cursor:pointer">✎ Edit name or artist</summary>${nameHtml}${whichHtml}</details>`}
     <div class="row"><button class="pbtn" id="sgSave" style="justify-content:center">Save</button></div>
     <div class="menu" style="margin-top:8px"><button class="danger" id="sgDel">${icon('i-trash')}<span>Remove from Church Songs</span></button></div>`, (el) => {
+    const q = (x) => el.querySelector(x);
+    const only = () => (q('#sgOnly') ? q('#sgOnly').value : '');
     el.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { closeSheet(); openGathering(b.dataset.g, 'notes'); });
-    el.querySelector('#sgSave').onclick = async () => {
-      const patch = { notes: el.querySelector('#sgNote').value };
-      const t = el.querySelector('#sgTitle').value.trim(), a = el.querySelector('#sgArtist').value.trim();
-      if (t && t !== s.title) { patch.title = t; patch.description = ''; }
-      if (a !== (s.artist || '')) patch.artist = a;
-      try { const r = await api('updateSong', { id: s.id, patch }); Object.assign(s, r.song); closeSheet(); renderSongs(); toast('Saved');
-        if (patch.title) api('describeMissing').then((x) => { SG.list = x.songs; renderSongs(); }).catch(() => {}); }
-      catch (e) { toast(errText(e)); }
+    if (q('#sgFind')) q('#sgFind').onclick = async () => {
+      const hint = q('#sgHint').value.trim();
+      if (!hint) { toast('Type a line you remember, or anything about it.'); q('#sgHint').focus(); return; }
+      const btn = q('#sgFind'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Looking it up…';
+      try {
+        const r = await api('identifySong', { id: s.id, hint, only: only() });
+        if (r.found) { closeSheet(); songSaved(r); toast('Found it: ' + r.song.title + (r.song.artist ? ' — ' + r.song.artist : ''), 5000); return; }
+        q('#sgGuess').innerHTML = r.guess
+          ? `<div class="help" style="margin-top:10px">Not sure. Best guess: <b>${esc(r.guess)}</b>. <button class="sbtn" id="sgUse">Use it</button></div>`
+          : '<div class="help" style="margin-top:10px">Couldn’t place it. Try another line, or type the name below.</div>';
+        if (q('#sgUse')) q('#sgUse').onclick = () => { const [t, a] = r.guess.split(' — '); q('#sgTitle').value = t; q('#sgArtist').value = a || ''; q('#sgTitle').focus(); };
+      } catch (e) { toast(errText(e)); }
+      btn.disabled = false; btn.innerHTML = `${icon('i-spark')}Find this song`;
+    };
+    q('#sgSave').onclick = async () => {
+      const patch = { notes: q('#sgNote').value };
+      const t = q('#sgTitle').value.trim(), a = q('#sgArtist').value.trim();
+      if (t && t !== s.title) patch.title = t;
+      if (a !== (s.artist || '') && (t || !unknown)) patch.artist = a;
+      try {
+        const r = await api('updateSong', { id: s.id, patch, only: patch.title ? only() : '' });
+        Object.assign(s, r.song); closeSheet(); songSaved(r);
+        toast(patch.title ? 'Renamed. Your notes show the new name too.' : 'Saved');
+        if (patch.title) setTimeout(() => api('songs').then((x) => { SG.list = x.songs; if (!$('vSongs').classList.contains('hidden')) renderSongs(); }).catch(() => {}), 1500);
+      } catch (e) { toast(errText(e)); }
     };
     el.querySelector('#sgDel').onclick = async () => {
       if (!confirm('Remove “' + s.title + '” from Church Songs?')) return;
@@ -1896,6 +1958,12 @@ function goHome() { S.g = null; show('vHome'); navState('replace', null, locatio
 
 $('scrim').onclick = () => closeSheet();
 $('sheetX').onclick = () => closeSheet();
+// A song in your notes or a capture → its Church Songs page (identify it, rename it, links).
+document.addEventListener('click', (e) => {
+  const c = e.target.closest('.card.song[data-stitle]');
+  if (!c || e.target.closest('a')) return;
+  openSongFromNotes(c.dataset.stitle, S.g && S.g.id);
+});
 $('btnSettings').onclick = settingsSheet;
 $('btnSongs').onclick = openSongs;
 $('btnSongsBack').onclick = () => { if (history.state && history.state.v === 'songs') history.back(); else goHome(); };
@@ -2117,7 +2185,12 @@ const Demo = (() => {
       return { songs: db.songs, missing: 0 };
     },
     describeMissing() { return { songs: db.songs || [] }; },
-    updateSong(p) { const s = db.songs.find((x) => x.id === p.id); Object.assign(s, p.patch); return { song: s }; },
+    updateSong(p) { const s = db.songs.find((x) => x.id === p.id); Object.assign(s, p.patch); if (p.patch.title) s.unsure = false; return { song: s }; },
+    identifySong(p) {
+      const s = db.songs.find((x) => x.id === p.id);
+      if (/beautiful light/i.test(p.hint)) { Object.assign(s, { title: 'Jesus, the Light of the World', artist: 'George D. Elderkin', unsure: false, description: 'A gospel hymn about walking in Christ’s light.' }); return { found: true, song: s }; }
+      return { found: false, guess: 'Amazing Grace — John Newton' };
+    },
     deleteSong(p) { db.songs = db.songs.filter((x) => x.id !== p.id); return {}; },
     async verse(p) {
       await sleep(400);
