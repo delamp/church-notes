@@ -230,7 +230,11 @@ ul.clean li { margin: 5px 0; }
 .rec .clock { font: 300 76px/1 var(--serif); text-align: center; margin: auto 0 10px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .meter { display: flex; gap: 3px; height: 54px; align-items: center; justify-content: center; margin-bottom: auto; }
 .meter i { width: 4px; border-radius: 2px; background: #e9c98f; opacity: .85; height: 4px; transition: height .08s; }
-.marks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 18px 0 8px; }
+.marks { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; margin: 18px 0 8px; }
+.marks #recVersion { grid-column: 1 / -1; flex-direction: row; justify-content: center; padding: 11px; }
+.marks button.tagged { background: rgba(233,201,143,.22); border-color: rgba(233,201,143,.5); }
+.vchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.vchips button { padding: 10px 14px; border-radius: 999px; background: rgba(255,255,255,.1); color: #f6e8d2; font: 600 14px var(--sans); }
 .marks button { padding: 14px 4px 11px; border-radius: 16px; background: rgba(255,255,255,.08); display: flex; flex-direction: column; gap: 6px; align-items: center;
   font-size: 13px; font-weight: 500; color: #f6e8d2; border: 1px solid rgba(255,255,255,.08); }
 .marks button .i { color: #e9c98f; }
@@ -373,6 +377,13 @@ ul.clean li { margin: 5px 0; }
     <button data-mark="song"><svg class="i"><use href="#i-music"/></svg>Song</button>
     <button data-mark="announcement"><svg class="i"><use href="#i-mega"/></svg>Announce</button>
     <button data-mark="general"><svg class="i"><use href="#i-star"/></svg>Key point</button>
+    <button id="recVersion"><svg class="i"><use href="#i-book"/></svg><span>Version she’s reading from</span></button>
+  </div>
+  <div class="recconfirm hidden" id="recVersions">
+    <b>Which version is she reading from?</b>
+    <p>Tagged at this moment. It covers the readings after it, and earlier ones too if nothing else was said.</p>
+    <div class="vchips" id="recVersionChips"></div>
+    <div class="row" style="margin-top:12px"><button class="toss" id="recVersionCancel" style="background:rgba(255,255,255,.08);color:#f6e8d2">Cancel</button></div>
   </div>
   <div class="ctl">
     <button class="pause" id="recPause"><svg class="i"><use href="#i-pause"/></svg><span>Pause</span></button>
@@ -938,7 +949,17 @@ function itemSheet(it) {
     ${it.kind === 'photo' ? '<div id="iPhoto" class="center"><span class="spin"></span></div>' : ''}
     ${(r.verses || []).length ? `<div class="list" style="margin:10px 0">${r.verses.map(verseCard).join('')}</div>` : ''}${(Fums.flush(), '')}
     ${(r.songs || []).length ? `<div class="list" style="margin:10px 0">${r.songs.map(songCard).join('')}</div>` : ''}
-    ${(it.markers || []).length ? `<div class="sub">Your marks</div><div class="chips">${it.markers.map((m) => `<span class="chip">${icon((LABELS[m.label] || LABELS.general).i)}${mmss(m.t)} ${esc(m.label === 'general' ? 'Key point' : (LABELS[m.label] || {}).l)}</span>`).join('')}</div>` : ''}
+    ${(it.markers || []).length ? `<div class="sub">Your marks</div><div class="chips">${it.markers.map((m) => m.label === 'version'
+      ? `<span class="chip">${icon('i-book')}${m.whole ? '' : mmss(m.t) + ' '}Reading from ${esc(m.note)}</span>`
+      : `<span class="chip">${icon((LABELS[m.label] || LABELS.general).i)}${mmss(m.t)} ${esc(m.label === 'general' ? 'Key point' : (LABELS[m.label] || {}).l)}</span>`).join('')}</div>` : ''}
+    ${it.kind !== 'photo' ? (() => {
+      const tagged = (it.markers || []).filter((m) => m.label === 'version').map((m) => m.note);
+      const cur = tagged.length === 1 ? tagged[0] : '';
+      return `<label class="field" style="margin-top:14px"><span>Pastor read from${tagged.length > 1 ? ' (you tagged ' + esc(tagged.join(', ')) + ')' : ''}</span>
+        <select id="iVersion" style="appearance:auto"><option value="">${tagged.length > 1 ? 'Keep my tags' : 'Not tagged (use what she said)'}</option>
+        ${VERSIONS.map((v) => `<option value="${v}"${cur === v ? ' selected' : ''}>${v}</option>`).join('')}</select>
+        <div class="help">Forgot to tap Version while recording? Pick it here and this capture is re-read with it.</div></label>`;
+    })() : ''}
     ${words ? `<div class="sub">${it.transcript ? 'What was said' : 'Text'}</div><div class="transcript" id="iWords">${esc(words)}${it.longTranscript ? '\n\n…' : ''}</div>${it.longTranscript ? '<p class="center"><button class="sbtn" id="iFull">Show the full transcript</button></p>' : ''}` : ''}
     <div class="sub">What is it?</div>
     <div class="chips" id="iLabel">${Object.keys(LABELS).map((k) => `<button class="chip${it.label === k ? ' on' : ''}" data-l="${k}">${icon(LABELS[k].i)}${LABELS[k].l}</button>`).join('')}</div>
@@ -949,6 +970,13 @@ function itemSheet(it) {
     </div>`, (el) => {
     const q = (s) => el.querySelector(s);
     bindVerses(el);
+    if (q('#iVersion')) q('#iVersion').onchange = async (ev) => {
+      const val = ev.target.value;
+      const tags = (it.markers || []).filter((m) => m.label === 'version');
+      if (!val && tags.length > 1) return; // "Keep my tags"
+      try { const x = await api('updateItem', { id: it.id, patch: { pastorVersion: val } }); updateItem(x.item); closeSheet(); toast(val ? 'Tagged ' + val + '. Re-reading it…' : 'Tag removed. Re-reading it…'); keepProcessing(); }
+      catch (e) { toast(errText(e)); }
+    };
     if (q('#iRetry')) q('#iRetry').onclick = async () => { try { const x = await api('retryItem', { id: it.id }); updateItem(x.item); closeSheet(); keepProcessing(); } catch (e) { toast(errText(e)); } };
     if (q('#iFull')) q('#iFull').onclick = async () => { try { const x = await api('transcript', { id: it.id }); q('#iWords').textContent = x.text; q('#iFull').remove(); } catch (e) { toast(errText(e)); } };
     el.querySelectorAll('[data-l]').forEach((b) => b.onclick = async () => {
@@ -1049,10 +1077,13 @@ async function startRecording(g, label) {
   const titles = { message: 'The message', verse: 'Verse', song: 'Song', announcement: 'Announcements' };
   $('recTitle').textContent = titles[label] || 'Recording';
   $('recTarget').textContent = g.title + ' · ' + fmtDate(g.date, { month: 'short', day: 'numeric' });
-  $('recMarks').classList.toggle('hidden', label !== 'message' && label !== 'announcement');
-  $('recLog').textContent = label === 'message' ? 'Tap a button below when a verse is read or a song starts.'
+  // Full sermon / announcements: every mark. A quick verse clip: just the Version tag. A song clip: none.
+  $('recMarks').classList.toggle('hidden', label === 'song');
+  $('recMarks').querySelectorAll('[data-mark]').forEach((b) => b.classList.toggle('hidden', label === 'verse'));
+  const vb = $('recVersion'); vb.classList.remove('tagged'); vb.querySelector('span').textContent = 'Version she’s reading from';
+  $('recLog').textContent = label === 'message' ? 'Tap a button when a verse is read or a song starts. Tap Version when she names the translation.'
     : label === 'song' ? 'Hold the phone toward the singing. 15–30 seconds is plenty.'
-    : label === 'verse' ? 'Record while the scripture is read. Stop when it’s done.' : 'Record while the announcements are made.';
+    : label === 'verse' ? 'Record while the scripture is read. Tap Version if she named it before you started.' : 'Record while the announcements are made.';
   $('recHint').textContent = label === 'message' ? 'The screen stays on while recording. Every few seconds is saved on this phone, so nothing is lost.' : 'Saved on this phone as it records.';
   $('vRec').classList.remove('hidden', 'paused');
   $('recState').textContent = 'RECORDING';
@@ -1088,15 +1119,32 @@ function meter(stream) {
     draw();
   } catch (e) {}
 }
-function addMark(label) {
+function addMark(label, note) {
   if (!R.rec) return;
   const t = Math.round(elapsed());
-  R.markers.push({ t, label });
-  Rec.saveMeta(Object.assign({}, R.meta || {}, { id: R.id, markers: R.markers }), true);
-  const words = { verse: 'Verse', song: 'Song', announcement: 'Announcement', general: 'Key point' }[label];
-  $('recLog').textContent = words + ' marked at ' + mmss(t) + ' · ' + R.markers.length + ' mark' + (R.markers.length > 1 ? 's' : '');
-  const b = document.querySelector(`[data-mark="${label}"]`); b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 350);
+  R.markers.push(note ? { t, label, note } : { t, label });
+  Rec.saveMeta({ id: R.id, markers: R.markers }, true);
+  const n = R.markers.filter((m) => m.label !== 'version').length;
+  if (label === 'version') {
+    $('recLog').textContent = 'Reading from the ' + note + ', tagged at ' + mmss(t);
+    const vb = $('recVersion'); vb.classList.add('tagged'); vb.querySelector('span').textContent = 'Version: ' + note + ' (tap to change)';
+  } else {
+    const words = { verse: 'Verse', song: 'Song', announcement: 'Announcement', general: 'Key point' }[label];
+    $('recLog').textContent = words + ' marked at ' + mmss(t) + ' · ' + n + ' mark' + (n > 1 ? 's' : '');
+    const b = document.querySelector(`[data-mark="${label}"]`); b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 350);
+  }
   buzz(20);
+}
+
+const VERSIONS = ['KJV', 'NKJV', 'NIV', 'NLT', 'ESV', 'NASB', 'CSB', 'AMP', 'MSG', 'NRSV', 'CEB', 'TPT'];
+function pickVersion() {
+  if (!R.rec) return;
+  const usual = (S.settings || {}).usualVersion;
+  const list = usual ? [usual].concat(VERSIONS.filter((v) => v !== usual)) : VERSIONS;
+  $('recVersionChips').innerHTML = list.map((v) => `<button data-v="${v}">${v}</button>`).join('');
+  $('recVersionChips').querySelectorAll('[data-v]').forEach((b) => b.onclick = () => { addMark('version', b.dataset.v); $('recVersions').classList.add('hidden'); });
+  $('recVersions').classList.remove('hidden');
+  buzz(10);
 }
 function togglePause() {
   if (!R.rec) return;
@@ -1139,7 +1187,7 @@ async function cancelRecording() {
   R.wake = null; pausedForConfirm = false;
   await sleep(150);
   await Rec.remove(id);
-  $('recConfirm').classList.add('hidden');
+  $('recConfirm').classList.add('hidden'); $('recVersions').classList.add('hidden');
   $('vRec').classList.add('hidden');
   toast('Recording discarded');
 }
@@ -1154,7 +1202,7 @@ async function stopRecording() {
   try { R.wake && R.wake.release(); } catch (e) {}
   await Rec.saveMeta({ id, markers: R.markers, durationSec: dur, done: true }, true);
   R.rec = null;
-  $('vRec').classList.add('hidden');
+  $('vRec').classList.add('hidden'); $('recVersions').classList.add('hidden'); $('recConfirm').classList.add('hidden');
   if (dur < 2) { await Rec.remove(id); return toast('Too short — nothing saved.'); }
   toast('Saved. Uploading…');
   flushOutbox();
@@ -1507,6 +1555,8 @@ document.querySelectorAll('[data-mark]').forEach((b) => b.onclick = () => addMar
 $('recPause').onclick = togglePause;
 $('recStop').onclick = stopRecording;
 $('recCancel').onclick = askCancel;
+$('recVersion').onclick = pickVersion;
+$('recVersionCancel').onclick = () => $('recVersions').classList.add('hidden');
 $('recKeep').onclick = keepRecording;
 $('recToss').onclick = cancelRecording;
 $('filePhoto').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length && pendingPhotoG) { queueFiles(pendingPhotoG, f, { label: 'announcement', source: 'app' }); toast('Photo saved. Uploading…'); } };
