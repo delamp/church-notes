@@ -148,6 +148,11 @@ ul.clean li { margin: 5px 0; }
 .verse p sup { color: var(--gold); font: 600 10px var(--sans); margin-right: 2px; }
 .verse .tr { font-size: 11.5px; color: var(--ink3); letter-spacing: .06em; margin-top: 6px; }
 .verse.collapsed p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.verse .copy { font-size: 10.5px; line-height: 1.4; color: var(--ink3); margin-top: 6px; }
+.readin { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--ink3); }
+.readin span { margin-right: 2px; }
+.readin .rin { font: 600 12px var(--sans); text-decoration: none; padding: 4px 10px; border-radius: 999px; background: var(--paper2); color: var(--ink2); }
+.field .help { font-size: 12.5px; color: var(--ink3); margin-top: 6px; line-height: 1.45; }
 .song { display: flex; gap: 12px; align-items: center; padding: 12px 14px; }
 .song .note { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--gold) 18%, transparent); color: var(--gold); flex: none; }
 .song .t { flex: 1; min-width: 0; }
@@ -359,6 +364,10 @@ ul.clean li { margin: 5px 0; }
 <div class="toast" id="toast"></div>
 <input type="file" id="filePhoto" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileAny" accept="audio/*,image/*,application/pdf,text/plain" multiple hidden>
+
+<!-- API.Bible Fair Use reporting (counts which licensed passages are read; required by their terms for web apps) -->
+<script src="https://pkg.api.bible/fumsV3.min.js" async></script>
+<script>window.fumsData = window.fumsData || []; window.fums = window.fums || function () { window.fumsData.push(arguments); };</script>
 
 <script>
 'use strict';
@@ -581,6 +590,7 @@ async function loadGathering(id) {
     S.g = r.gathering; S.items = r.items; S.actions = r.actions;
     renderGathering();
     keepProcessing();
+    switchVerses();
   } catch (e) { $('gBody').innerHTML = `<div class="empty"><h2>Can’t open this.</h2><p>${esc(errText(e))}</p></div>`; }
 }
 
@@ -597,6 +607,20 @@ function renderGathering() {
   else if (S.tab === 'captures') body.innerHTML = capturesHtml();
   else body.innerHTML = datesHtml();
   bindGathering(body);
+  Fums.flush();
+}
+
+/** You changed Bibles in Settings: this Sunday's verses follow, without rebuilding the notes. */
+async function switchVerses() {
+  const s = S.g && S.g.summary || {};
+  const want = (S.settings || {}).translation || 'kjv';
+  const have = s.translationCode || ({ 'King James Version': 'kjv', 'World English Bible': 'web', 'American Standard Version': 'asv', 'Bible in Basic English': 'bbe' })[s.translation] || '';
+  if (!(s.verses || []).length || !have || have === want) return;
+  try {
+    const r = await api('refreshVerses', { id: S.g.id });
+    if (!S.g || S.g.id !== r.gathering.id) return;
+    S.g = r.gathering; S.items = r.items; renderGathering();
+  } catch (e) {}
 }
 
 function summaryBanner() {
@@ -663,12 +687,32 @@ function verseText(v) {
   // "16 For God so loved… 17 For God sent…" -> superscript numbers
   return esc(v.text || '').replace(/(^|\s)(\d{1,3}) (?=\S)/g, '$1<sup>$2</sup>');
 }
+const READ_IN = ['NIV', 'NLT', 'MSG', 'KJV'];
+const gatewayUrl = (ref, ver) => 'https://www.biblegateway.com/passage/?search=' + encodeURIComponent(ref) + '&version=' + ver;
 function verseCard(v) {
+  if (v.fumsToken) Fums.add(v.fumsToken);
+  const shown = String(v.translation || '').toUpperCase();
+  const links = READ_IN.filter((x) => x !== shown).map((x) => `<a class="rin" href="${esc(gatewayUrl(v.reference, x))}" target="_blank" rel="noopener">${x}</a>`).join('');
   return `<div class="card verse${(v.text || '').length > 420 ? ' collapsed' : ''}" data-verse>
-    <b>${esc(v.reference)}</b>${v.context || v.note ? ` <span class="ctx">— ${esc(v.context || v.note)}</span>` : ''}
-    ${v.text ? `<p>${verseText(v)}</p><div class="tr">${esc(v.translation || '')}</div>` : '<p class="muted" style="font-family:var(--sans);font-size:14px">Text not found for this reference.</p>'}
+    <b>${esc(v.reference)}</b>${v.context ? ` <span class="ctx">— ${esc(v.context)}</span>` : ''}
+    ${v.text ? `<p>${verseText(v)}</p><div class="tr">${esc(v.translation || '')}${v.note && /wasn’t available/.test(v.note) ? ' · ' + esc(v.note) : ''}</div>` : '<p class="muted" style="font-family:var(--sans);font-size:14px">Text not found for this reference.</p>'}
+    ${v.copyright ? `<div class="copy">${esc(v.copyright)}</div>` : ''}
+    <div class="readin"><span>Read in</span>${links}</div>
   </div>`;
 }
+
+// API.Bible's Fair Use reporting: every NLT / MSG passage shown is reported once per screen (their terms for web apps).
+const Fums = (() => {
+  let pending = new Set(); const sent = new Set();
+  return {
+    add(t) { if (!sent.has(t)) pending.add(t); },
+    flush() {
+      if (!pending.size || DEMO) { pending.clear(); return; }
+      const list = [...pending]; pending = new Set(); list.forEach((t) => sent.add(t));
+      try { window.fums('trackView', list); } catch (e) {}
+    },
+  };
+})();
 function songCard(x) {
   const q = encodeURIComponent([x.title, x.artist].filter(Boolean).join(' '));
   return `<div class="card song"><span class="note">${icon('i-music')}</span>
@@ -850,7 +894,7 @@ function itemSheet(it) {
     ${it.stage === 'failed' ? `<div class="card banner" style="border-color:var(--wine)"><div class="t"><b>This one didn’t finish.</b>${esc(String(it.error || '').replace(/^\(\d+\)\s*/, ''))}</div><button class="pbtn" id="iRetry">${icon('i-redo')}Retry</button></div>` : ''}
     ${r.gist ? `<p>${esc(r.gist)}</p>` : ''}
     ${it.kind === 'photo' ? '<div id="iPhoto" class="center"><span class="spin"></span></div>' : ''}
-    ${(r.verses || []).length ? `<div class="list" style="margin:10px 0">${r.verses.map(verseCard).join('')}</div>` : ''}
+    ${(r.verses || []).length ? `<div class="list" style="margin:10px 0">${r.verses.map(verseCard).join('')}</div>` : ''}${(Fums.flush(), '')}
     ${(r.songs || []).length ? `<div class="list" style="margin:10px 0">${r.songs.map(songCard).join('')}</div>` : ''}
     ${(it.markers || []).length ? `<div class="sub">Your marks</div><div class="chips">${it.markers.map((m) => `<span class="chip">${icon((LABELS[m.label] || LABELS.general).i)}${mmss(m.t)} ${esc(m.label === 'general' ? 'Key point' : (LABELS[m.label] || {}).l)}</span>`).join('')}</div>` : ''}
     ${words ? `<div class="sub">${it.transcript ? 'What was said' : 'Text'}</div><div class="transcript" id="iWords">${esc(words)}${it.longTranscript ? '\n\n…' : ''}</div>${it.longTranscript ? '<p class="center"><button class="sbtn" id="iFull">Show the full transcript</button></p>' : ''}` : ''}
@@ -1321,9 +1365,12 @@ function settingsSheet() {
   openSheet(`<h2>Settings</h2>
     <label class="field"><span>Your church</span><input id="stChurch" value="${esc(s.churchName)}" placeholder="Church name"></label>
     <label class="field"><span>Pastor</span><input id="stPastor" value="${esc(s.pastorName)}" placeholder="Helps the notes get names right"></label>
-    <label class="field"><span>Bible for verse text</span><select id="stTr">
-      ${[['kjv', 'King James Version (KJV)'], ['web', 'World English Bible (WEB)'], ['asv', 'American Standard Version (ASV)'], ['bbe', 'Bible in Basic English (BBE)']].map(([k, l]) => `<option value="${k}"${s.translation === k ? ' selected' : ''}>${l}</option>`).join('')}
-    </select></label>
+    <label class="field"><span>Bible for verse text</span><select id="stTr" style="appearance:auto">
+      ${[['kjv', 'King James Version (KJV)'], ['nlt', 'New Living Translation (NLT)'], ['msg', 'The Message (MSG)'], ['web', 'World English Bible (WEB)'], ['asv', 'American Standard Version (ASV)'], ['bbe', 'Bible in Basic English (BBE)']]
+        .map(([k, l]) => `<option value="${k}"${s.translation === k ? ' selected' : ''}${(k === 'nlt' || k === 'msg') && !s.licensedReady ? ' disabled' : ''}>${l}${(k === 'nlt' || k === 'msg') && !s.licensedReady ? ' — needs free key' : ''}</option>`).join('')}
+    </select>
+    <div class="help">${s.licensedReady ? 'NLT and The Message come from API.Bible, with the publisher’s copyright shown.' : 'NLT and The Message turn on once the free API.Bible key is added to your backend.'}
+      Every verse also has <b>Read in NIV · NLT · MSG · KJV</b> buttons. Changing this updates your past Sundays as you open them.</div></label>
     <div class="toggle"><div class="t">Sunday recap email<small>Sunday evening: the message, verses, songs and what’s coming up</small></div><button class="sw${s.recapEmail ? ' on' : ''}" id="stMail" aria-label="Recap email"></button></div>
     <div class="toggle"><div class="t">Send dates to Morning Briefing<small>Upcoming church events count down in your podcast</small></div><button class="sw${s.briefing ? ' on' : ''}" id="stBrief" aria-label="Morning Briefing"></button></div>
     <div class="row" style="margin-top:16px"><button class="pbtn" id="stSave" style="justify-content:center">Save</button></div>
@@ -1334,7 +1381,9 @@ function settingsSheet() {
       try {
         const r = await api('saveSettings', { settings: { churchName: el.querySelector('#stChurch').value, pastorName: el.querySelector('#stPastor').value,
           translation: el.querySelector('#stTr').value, recapEmail: el.querySelector('#stMail').classList.contains('on'), briefing: el.querySelector('#stBrief').classList.contains('on') } });
-        S.settings = r.settings; closeSheet(); toast('Saved');
+        const changed = r.settings.translation !== s.translation;
+        S.settings = r.settings; closeSheet();
+        toast(changed ? 'Saved. Verses switch to ' + r.settings.translation.toUpperCase() + ' as you open each Sunday.' : 'Saved', changed ? 4000 : 2600);
       } catch (e) { toast(errText(e)); }
     };
   });
@@ -1487,6 +1536,7 @@ const Demo = (() => {
     updateAction(p) { const a = db.actions.find((x) => x.id === p.id); Object.assign(a, p.patch); return { action: a }; },
     addAction(p) { const a = Object.assign({ id: id(), gatheringId: p.gatheringId, status: 'suggested', calendarEventId: '', briefingTaskId: '' }, p.action); db.actions.push(a); return { action: a }; },
     emailRecap() { return { sent: true }; },
+    refreshVerses(p) { const g = db.gatherings.find((x) => x.id === p.id); g.summary.translationCode = db.settings.translation; return { gathering: g, items: db.items.filter((i) => i.gatheringId === g.id) }; },
     saveSettings(p) { Object.assign(db.settings, p.settings); return { settings: db.settings }; },
     startUpload() { return { uploadUrl: '' }; },
   };
