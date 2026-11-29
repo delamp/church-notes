@@ -420,7 +420,7 @@ const LABELS = {
   general:      { l: 'Note', i: 'i-note' },
 };
 const SOURCES = { app: 'Recorded here', 'samsung-notes': 'Samsung Notes', voicemail: 'Voicemail', share: 'Shared', typed: 'Typed' };
-const KINDS = { sunday: 'Sunday Service', meeting: 'Meeting', event: 'Church event' };
+const KINDS = { sunday: 'Sunday Service', meeting: 'Meeting', event: 'Church event', inbox: 'Messages & news' };
 const REC_TYPES = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm'];
 const REC_BITRATE = 32000; // speech: ~14 MB an hour
 
@@ -789,6 +789,7 @@ function capturesHtml() {
       `<span class="pill">${esc(LABELS[it.label] ? LABELS[it.label].l : 'Note')}</span>`,
       it.source !== 'app' && it.source !== 'typed' ? `<span class="pill">${esc(SOURCES[it.source])}</span>` : '',
       it.durationSec ? `<span class="pill">${mmss(it.durationSec)}</span>` : '',
+      filedInfo(it) ? `<span class="pill sage">${icon('i-spark')}Filed by Claude</span>` : it.route === 'auto' && it.stage !== 'failed' ? `<span class="pill gold">${icon('i-spark')}Claude will file it</span>` : '',
       ...(r.verses || []).slice(0, 3).map((v) => `<span class="pill gold">${icon('i-book')}${esc(v.reference)}</span>`),
       ...(r.songs || []).slice(0, 2).map((x) => `<span class="pill gold">${icon('i-music')}${esc(x.title)}</span>`),
       stagePill(it),
@@ -946,6 +947,7 @@ function itemSheet(it) {
     <p class="lead">${esc(new Date(it.createdAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))} · ${esc(SOURCES[it.source] || '')}${it.durationSec ? ' · ' + mmss(it.durationSec) : ''}</p>
     ${it.stage === 'failed' ? `<div class="card banner" style="border-color:var(--wine)"><div class="t"><b>This one didn’t finish.</b>${esc(String(it.error || '').replace(/^\(\d+\)\s*/, ''))}</div><button class="pbtn" id="iRetry">${icon('i-redo')}Retry</button></div>` : ''}
     ${r.gist ? `<p>${esc(r.gist)}</p>` : ''}
+    ${filedInfo(it) ? `<div class="card banner" style="margin:10px 0"><span class="ico">${icon('i-spark')}</span><div class="t"><b>Filed by Claude: ${esc(filedInfo(it).where)}</b>${esc(filedInfo(it).reason)} Wrong spot? Tap “Move” below.</div></div>` : ''}
     ${it.kind === 'photo' ? '<div id="iPhoto" class="center"><span class="spin"></span></div>' : ''}
     ${(r.verses || []).length ? `<div class="list" style="margin:10px 0">${r.verses.map(verseCard).join('')}</div>` : ''}${(Fums.flush(), '')}
     ${(r.songs || []).length ? `<div class="list" style="margin:10px 0">${r.songs.map(songCard).join('')}</div>` : ''}
@@ -1009,7 +1011,7 @@ function gatheringMenu() {
   openSheet(`<h2>${esc(g.title)}</h2>
     <label class="field"><span>Name</span><input id="gmTitle" value="${esc(g.title)}"></label>
     <div class="row"><label class="field"><span>Date</span><input id="gmDate" type="date" value="${esc(g.date)}"></label>
-    <label class="field"><span>Kind</span><select id="gmKind">${Object.keys(KINDS).map((k) => `<option value="${k}"${g.kind === k ? ' selected' : ''}>${KINDS[k]}</option>`).join('')}</select></label></div>
+    <label class="field"><span>Kind</span><select id="gmKind">${Object.keys(KINDS).filter((k) => k !== 'inbox' || g.kind === 'inbox').map((k) => `<option value="${k}"${g.kind === k ? ' selected' : ''}>${KINDS[k]}</option>`).join('')}</select></label></div>
     <label class="field"><span>Your notes for the day (optional, used in the summary)</span><textarea id="gmNotes" style="min-height:80px" placeholder="Guest speaker, special service, how you felt…">${esc(g.notes || '')}</textarea></label>
     <div class="row"><button class="pbtn" id="gmSave" style="justify-content:center">Save</button></div>
     <div class="menu" style="margin-top:12px">
@@ -1264,7 +1266,7 @@ async function flushOutbox() {
           await Rec.saveMeta({ id: m.id, fileId: m.fileId }, true);
         }
         const r = await api('addItem', { gatheringId: m.gatheringId, fileId: m.fileId || '', text: m.text || '', label: m.label, source: m.source || 'app',
-          durationSec: m.durationSec, markers: m.markers || [], clientId: m.id, createdAt: m.startedAt });
+          durationSec: m.durationSec, markers: m.markers || [], clientId: m.id, createdAt: m.startedAt, autoFile: !!m.autoFile });
         await Rec.remove(m.id);
         if (S.g && S.g.id === m.gatheringId) { if (!S.items.some((x) => x.id === r.item.id)) S.items.push(r.item); if (S.g.status === 'summarized') S.g.status = 'stale'; renderGathering(); keepProcessing(); }
         else nudgeProcess(r.item.id);
@@ -1280,10 +1282,22 @@ async function flushOutbox() {
 }
 /** Starts processing in the background when the gathering isn't open (the 10-minute backend timer is the safety net). */
 async function nudgeProcess(id) {
-  for (let i = 0; i < 6; i++) {
-    try { const r = await api('process', { id }); if (r.item.stage === 'done' || r.item.stage === 'failed') { if (!$('vHome').classList.contains('hidden')) loadHome(); return; } } catch (e) { return; }
-    await sleep(2000);
+  for (let i = 0; i < 40; i++) { // a voicemail: listen, read, file: usually under a minute
+    let r;
+    try { r = await api('process', { id }); } catch (e) { return; }
+    if (r.item.stage === 'done' || r.item.stage === 'failed') {
+      const f = filedInfo(r.item);
+      if (f) toast('Filed: ' + f.where + (f.reason ? '. ' + f.reason : ''), 6000);
+      if (!$('vHome').classList.contains('hidden')) loadHome();
+      return;
+    }
+    await sleep(r.item.busy ? 5000 : 1500);
   }
+}
+/** "filed:Hospitality planning meeting · Thu, Dec 4|About the meeting that moved" -> {where, reason} */
+function filedInfo(it) {
+  const m = /^filed:([^|]*)\|?(.*)$/.exec(it.route || '');
+  return m ? { where: m[1], reason: m[2] } : null;
 }
 function ext(mime) { return /mp4|aac|m4a/.test(mime) ? '.m4a' : /ogg/.test(mime) ? '.ogg' : /webm/.test(mime) ? '.webm' : /wav/.test(mime) ? '.wav' : /mpeg|mp3/.test(mime) ? '.mp3' : ''; }
 
@@ -1358,10 +1372,10 @@ async function queueFiles(g, files, opts) {
     const label = opts.label || (/^image\//.test(mime) || /pdf/.test(mime) ? 'announcement' : 'general');
     const source = opts.source || (/^audio\//.test(mime) ? 'share' : 'share');
     if (/^text\/plain/.test(mime) && f.size < 200000) {
-      await Rec.saveMeta({ id: 'txt-' + uid(), gatheringId: g.id, gTitle: g.title, label, source, text: await f.text(), startedAt: new Date().toISOString(), done: true });
+      await Rec.saveMeta({ id: 'txt-' + uid(), gatheringId: g.id, gTitle: g.title, label, source, autoFile: !!opts.autoFile, text: await f.text(), startedAt: new Date().toISOString(), done: true });
       continue;
     }
-    await Rec.putFile({ id: 'file-' + uid(), gatheringId: g.id, gTitle: g.title, label, source, mime, name: f.name || ('capture' + ext(mime)), startedAt: new Date(f.lastModified || Date.now()).toISOString() }, file);
+    await Rec.putFile({ id: 'file-' + uid(), gatheringId: g.id, gTitle: g.title, label, source, mime, autoFile: !!opts.autoFile, name: f.name || ('capture' + ext(mime)), startedAt: new Date(f.lastModified || Date.now()).toISOString() }, file);
   }
   flushOutbox();
 }
@@ -1438,13 +1452,16 @@ async function takeShare() {
   shareSheet(files, text);
 }
 
-function shareSheet(files, text) {
+const AUTO = { id: '__auto', title: 'Let Claude decide' };
+function shareSheet(files, text, opts) {
+  opts = opts || {};
   const audio = files.some((f) => /^audio\//.test(f.type) || /\.(m4a|amr|3gp|mp3|wav|ogg)$/i.test(f.name));
   const guessVoicemail = files.some((f) => /amr|3gpp|voicemail|vvm/i.test(f.type + ' ' + f.name));
   let source = guessVoicemail ? 'voicemail' : audio || text ? 'samsung-notes' : 'share';
   let label = files.some((f) => /^image\/|pdf/.test(f.type)) ? 'announcement' : guessVoicemail ? 'announcement' : 'general';
-  const gs = ((S.home && S.home.gatherings) || []).slice(0, 5);
-  let target = (S.target && !S.target.pending) ? S.target : (gs.find((g) => g.date === todayYmd()) || gs[0] || null);
+  const gs = ((S.home && S.home.gatherings) || []).filter((g) => g.kind !== 'inbox').slice(0, 5);
+  // Shared in from another app: Claude files it. Added from inside a Sunday / meeting: it goes there.
+  let target = opts.fixedTarget || AUTO;
   const what = [files.length ? files.length + ' file' + (files.length > 1 ? 's' : '') + ' (' + files.map((f) => f.name).join(', ') + ')' : '', text ? 'text' : ''].filter(Boolean).join(' + ');
   openSheet(`<h2>Add to Church Notes</h2><p class="lead">${esc(what)}</p>
     ${text ? `<div class="transcript" style="max-height:140px">${esc(text.slice(0, 1500))}</div>` : ''}
@@ -1453,18 +1470,24 @@ function shareSheet(files, text) {
     <div class="sub">What is it?</div>
     <div class="chips" id="shLabel">${Object.keys(LABELS).map((k) => `<button class="chip${label === k ? ' on' : ''}" data-l="${k}">${icon(LABELS[k].i)}${LABELS[k].l}</button>`).join('')}</div>
     <div class="sub">Goes with</div>
-    <div class="chips" id="shG">${gs.map((g) => `<button class="chip${target && target.id === g.id ? ' on' : ''}" data-g="${esc(g.id)}">${esc(g.title)} · ${esc(fmtDate(g.date, { month: 'short', day: 'numeric' }))}</button>`).join('')}
+    <div class="chips" id="shG"><button class="chip${target === AUTO ? ' on' : ''}" data-g="__auto">${icon('i-spark')}Let Claude decide</button>${gs.map((g) => `<button class="chip${target && target.id === g.id ? ' on' : ''}" data-g="${esc(g.id)}">${esc(g.title)} · ${esc(fmtDate(g.date, { month: 'short', day: 'numeric' }))}</button>`).join('')}
       <button class="chip" data-g="__new">${icon('i-plus')}New…</button></div>
+    <p class="muted" id="shAutoHelp" style="font-size:13px;margin:10px 2px 0${target === AUTO ? '' : ';display:none'}">Claude works out what the message is about and files it with the right meeting or Sunday (or starts a new one). Any dates go straight to <b>Coming up</b>.</p>
     <div class="row" style="margin-top:18px"><button class="pbtn" id="shSave" style="justify-content:center">Save</button></div>`, (el) => {
     const sel = (sel, attr, set) => el.querySelectorAll(sel + ' [' + attr + ']').forEach((b) => b.onclick = () => { el.querySelectorAll(sel + ' [' + attr + ']').forEach((x) => x.classList.toggle('on', x === b)); set(b); });
     sel('#shSrc', 'data-s', (b) => source = b.dataset.s);
     sel('#shLabel', 'data-l', (b) => label = b.dataset.l);
     sel('#shG', 'data-g', (b) => {
       if (b.dataset.g === '__new') { pickTarget((g) => shareSheetResume(files, text, source, label, g)); return; }
-      target = gs.find((g) => g.id === b.dataset.g);
+      target = b.dataset.g === '__auto' ? AUTO : (gs.find((g) => g.id === b.dataset.g) || opts.fixedTarget);
+      el.querySelector('#shAutoHelp').style.display = target === AUTO ? '' : 'none';
     });
     el.querySelector('#shSave').onclick = async () => {
       try {
+        if (target === AUTO) {
+          const inbox = (await api('inboxGathering')).gathering;
+          return await saveShared(inbox, files, text, source, label, true);
+        }
         if (!target) return pickTarget((g) => shareSheetResume(files, text, source, label, g));
         const g = await resolveTarget(target);
         await saveShared(g, files, text, source, label);
@@ -1475,10 +1498,10 @@ function shareSheet(files, text) {
 async function shareSheetResume(files, text, source, label, g) {
   try { g = await resolveTarget(g); await saveShared(g, files, text, source, label); } catch (e) { toast(errText(e)); }
 }
-async function saveShared(g, files, text, source, label) {
-  if (text) await Rec.saveMeta({ id: 'share-' + uid(), gatheringId: g.id, gTitle: g.title, label, source, text, startedAt: new Date().toISOString(), done: true });
-  if (files.length) await queueFiles(g, files, { label, source }); else flushOutbox();
-  closeSheet(); toast('Added to ' + g.title); loadHome();
+async function saveShared(g, files, text, source, label, autoFile) {
+  if (text) await Rec.saveMeta({ id: 'share-' + uid(), gatheringId: g.id, gTitle: g.title, label, source, text, autoFile: !!autoFile, startedAt: new Date().toISOString(), done: true });
+  if (files.length) await queueFiles(g, files, { label, source, autoFile: !!autoFile }); else flushOutbox();
+  closeSheet(); toast(autoFile ? 'Got it. Claude is reading it and will file it.' : 'Added to ' + g.title, 3500); loadHome();
 }
 
 // ====================================================================================
@@ -1561,7 +1584,7 @@ $('recKeep').onclick = keepRecording;
 $('recToss').onclick = cancelRecording;
 $('filePhoto').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length && pendingPhotoG) { queueFiles(pendingPhotoG, f, { label: 'announcement', source: 'app' }); toast('Photo saved. Uploading…'); } };
 $('fileAny').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length && pendingFileG) shareSheetFor(pendingFileG, f); };
-function shareSheetFor(g, files) { S.target = g; shareSheet(files, ''); }
+function shareSheetFor(g, files) { S.target = g; shareSheet(files, '', { fixedTarget: g }); }
 window.addEventListener('beforeunload', (e) => { if (R.rec) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('online', () => flushOutbox());
 document.addEventListener('visibilitychange', async () => {
@@ -1673,6 +1696,7 @@ const Demo = (() => {
     updateAction(p) { const a = db.actions.find((x) => x.id === p.id); Object.assign(a, p.patch); return { action: a }; },
     addAction(p) { const a = Object.assign({ id: id(), gatheringId: p.gatheringId, status: 'suggested', calendarEventId: '', briefingTaskId: '' }, p.action); db.actions.push(a); return { action: a }; },
     emailRecap() { return { sent: true }; },
+    inboxGathering() { let g = db.gatherings.find((x) => x.kind === 'inbox'); if (!g) { g = { id: id(), kind: 'inbox', title: 'Messages & news', date: todayYmd(), status: 'open', summary: {}, notes: '', updatedAt: new Date().toISOString() }; db.gatherings.push(g); } return { gathering: g }; },
     refreshVerses(p) { const g = db.gatherings.find((x) => x.id === p.id); g.summary.translationCode = db.settings.translation; return { gathering: g, items: db.items.filter((i) => i.gatheringId === g.id) }; },
     saveSettings(p) { Object.assign(db.settings, p.settings); return { settings: db.settings }; },
     startUpload() { return { uploadUrl: '' }; },
