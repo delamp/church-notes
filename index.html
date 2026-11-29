@@ -76,7 +76,12 @@ a { color: var(--wine); }
 .qbtn { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 2px 10px; border-radius: 16px; background: var(--paper2);
   font-size: 12.5px; font-weight: 500; color: var(--ink2); }
 .qbtn .i { color: var(--wine); width: 24px; height: 24px; }
-.qbtn:active, .recbig:active { transform: scale(.97); }
+.qbtn:active, .recbig:active, .uploadbtn:active { transform: scale(.97); }
+.uploadbtn { position: relative; width: 100%; margin-top: 10px; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px;
+  border: 1px dashed color-mix(in srgb, var(--wine) 45%, transparent); text-align: left; color: var(--ink2); }
+.uploadbtn .i { color: var(--wine); }
+.uploadbtn b { display: block; color: var(--ink); font-size: 14.5px; }
+.uploadbtn small { font-size: 12.5px; color: var(--ink3); }
 
 /* ---------- sections & cards ---------- */
 .sec { display: flex; align-items: baseline; justify-content: space-between; margin: 26px 2px 10px; }
@@ -357,6 +362,7 @@ ul.clean li { margin: 5px 0; }
         <button class="qbtn" data-quick="photo"><svg class="i"><use href="#i-camera"/></svg>Bulletin</button>
         <button class="qbtn" data-quick="note"><svg class="i"><use href="#i-pen"/></svg>Note</button>
       </div>
+      <button class="uploadbtn" id="btnUpload"><svg class="i"><use href="#i-phone"/></svg><span><b>Upload a voicemail or file</b><small>Claude figures out what it is and files it</small></span></button>
     </section>
 
     <div id="upcomingWrap" class="hidden">
@@ -1733,7 +1739,13 @@ $('recVersionCancel').onclick = () => $('recVersions').classList.add('hidden');
 $('recKeep').onclick = keepRecording;
 $('recToss').onclick = cancelRecording;
 $('filePhoto').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length && pendingPhotoG) { queueFiles(pendingPhotoG, f, { label: 'announcement', source: 'app' }); toast('Photo saved. Uploading…'); } };
-$('fileAny').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length && pendingFileG) shareSheetFor(pendingFileG, f); };
+$('fileAny').onchange = (e) => {
+  const f = [...e.target.files]; e.target.value = '';
+  if (!f.length) return;
+  if (pendingFileG) shareSheetFor(pendingFileG, f);
+  else shareSheet(f, ''); // from the home screen: "Let Claude decide" is picked
+};
+$('btnUpload').onclick = () => { pendingFileG = null; $('fileAny').click(); };
 function shareSheetFor(g, files) { S.target = g; shareSheet(files, '', { fixedTarget: g }); }
 window.addEventListener('beforeunload', (e) => { if (R.rec) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('online', () => flushOutbox());
