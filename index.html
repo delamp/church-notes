@@ -152,6 +152,14 @@ ul.clean li { margin: 5px 0; }
 .readin { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--ink3); }
 .readin span { margin-right: 2px; }
 .readin .rin { font: 600 12px var(--sans); text-decoration: none; padding: 4px 10px; border-radius: 999px; background: var(--paper2); color: var(--ink2); }
+.readin .rin.pastor { background: color-mix(in srgb, var(--wine) 16%, transparent); color: var(--wine); }
+.readfrom { display: flex; align-items: center; gap: 6px; margin-top: 6px; font: 500 13px var(--sans); color: var(--wine); }
+.readfrom .i { width: 14px; height: 14px; }
+.readfrom b { font: 700 13px var(--sans); }
+.readfrom.usual { color: var(--ink3); }
+.asread-btn { margin-top: 10px; font: 600 12.5px var(--sans); color: var(--wine); }
+.asread { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--paper2); }
+.asread p { margin: 0 !important; font-size: 15.5px !important; }
 .field .help { font-size: 12.5px; color: var(--ink3); margin-top: 6px; line-height: 1.45; }
 .song { display: flex; gap: 12px; align-items: center; padding: 12px 14px; }
 .song .note { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--gold) 18%, transparent); color: var(--gold); flex: none; }
@@ -629,7 +637,9 @@ async function switchVerses() {
   const s = S.g && S.g.summary || {};
   const want = (S.settings || {}).translation || 'kjv';
   const have = s.translationCode || ({ 'King James Version': 'kjv', 'World English Bible': 'web', 'American Standard Version': 'asv', 'Bible in Basic English': 'bbe' })[s.translation] || '';
-  if (!(s.verses || []).length || !have || have === want) return;
+  const usualNow = (S.settings || {}).usualVersion || '';
+  const usualMatches = (s.usualVersion || '') === usualNow || (s.usualVersion === undefined && !usualNow);
+  if (!(s.verses || []).length || !have || (have === want && usualMatches)) return;
   try {
     const r = await api('refreshVerses', { id: S.g.id });
     if (!S.g || S.g.id !== r.gathering.id) return;
@@ -706,11 +716,20 @@ const gatewayUrl = (ref, ver) => 'https://www.biblegateway.com/passage/?search='
 function verseCard(v) {
   if (v.fumsToken) Fums.add(v.fumsToken);
   const shown = String(v.translation || '').toUpperCase();
-  const links = READ_IN.filter((x) => x !== shown).map((x) => `<a class="rin" href="${esc(gatewayUrl(v.reference, x))}" target="_blank" rel="noopener">${x}</a>`).join('');
+  const from = String(v.readFrom || '').toUpperCase();
+  const differs = from && from !== shown;
+  // The pastor's version comes first (highlighted), then the usual ones; never the one already on screen.
+  const order = [from].concat(READ_IN).filter((x, i, a) => x && x !== shown && a.indexOf(x) === i);
+  const links = order.map((x) => `<a class="rin${x === from ? ' pastor' : ''}" href="${esc(gatewayUrl(v.reference, x))}" target="_blank" rel="noopener">${x}</a>`).join('');
+  const as = v.asRead && v.asRead.text ? v.asRead : null;
+  if (as && as.fumsToken) Fums.add(as.fumsToken);
   return `<div class="card verse${(v.text || '').length > 420 ? ' collapsed' : ''}" data-verse>
     <b>${esc(v.reference)}</b>${v.context ? ` <span class="ctx">— ${esc(v.context)}</span>` : ''}
-    ${v.text ? `<p>${verseText(v)}</p><div class="tr">${esc(v.translation || '')}${v.note && /wasn’t available/.test(v.note) ? ' · ' + esc(v.note) : ''}</div>` : '<p class="muted" style="font-family:var(--sans);font-size:14px">Text not found for this reference.</p>'}
+    ${from ? `<div class="readfrom${v.readFromStated ? '' : ' usual'}">${icon('i-cross')}${v.readFromStated ? 'Read in church from the <b>' + esc(from) + '</b>' : 'Your church usually reads from the <b>' + esc(from) + '</b>'}</div>` : ''}
+    ${v.text ? `<p>${verseText(v)}</p><div class="tr">${differs ? 'Your ' : ''}${esc(v.translation || '')}${v.note && /wasn’t available/.test(v.note) ? ' · ' + esc(v.note) : ''}</div>` : '<p class="muted" style="font-family:var(--sans);font-size:14px">Text not found for this reference.</p>'}
     ${v.copyright ? `<div class="copy">${esc(v.copyright)}</div>` : ''}
+    ${as ? `<button class="asread-btn" data-asread>Show as read (${esc(as.translation)})</button>
+      <div class="asread hidden"><p>${verseText(as)}</p><div class="tr">As read · ${esc(as.translation)}</div>${as.copyright ? `<div class="copy">${esc(as.copyright)}</div>` : ''}</div>` : ''}
     <div class="readin"><span>Read in</span>${links}</div>
   </div>`;
 }
@@ -856,11 +875,20 @@ function bindGathering(body) {
   bindActionCards(body);
   body.querySelectorAll('[data-item]').forEach((b) => b.onclick = () => itemSheet(S.items.find((x) => x.id === b.dataset.item)));
   body.querySelectorAll('[data-tab-go]').forEach((b) => b.onclick = () => { S.tab = b.dataset.tabGo; renderGathering(); scrollTo(0, 0); });
-  body.querySelectorAll('[data-verse]').forEach((v) => v.onclick = () => v.classList.remove('collapsed'));
+  bindVerses(body);
   const sum = body.querySelector('#btnSum') || body.querySelector('#btnResum');
   if (sum) sum.onclick = buildSummary;
   const add = body.querySelector('#btnAddDate');
   if (add) add.onclick = () => editActionSheet(null);
+}
+
+function bindVerses(root) {
+  root.querySelectorAll('[data-verse]').forEach((v) => v.onclick = () => v.classList.remove('collapsed'));
+  root.querySelectorAll('[data-asread]').forEach((b) => b.onclick = (ev) => {
+    ev.stopPropagation();
+    const box = b.nextElementSibling; const open = box.classList.toggle('hidden') === false;
+    b.textContent = (open ? 'Hide' : 'Show') + b.textContent.replace(/^(Show|Hide)/, '');
+  });
 }
 
 async function buildSummary() {
@@ -920,6 +948,7 @@ function itemSheet(it) {
       <button id="iDel" class="danger">${icon('i-trash')}<span>Delete this capture</span></button>
     </div>`, (el) => {
     const q = (s) => el.querySelector(s);
+    bindVerses(el);
     if (q('#iRetry')) q('#iRetry').onclick = async () => { try { const x = await api('retryItem', { id: it.id }); updateItem(x.item); closeSheet(); keepProcessing(); } catch (e) { toast(errText(e)); } };
     if (q('#iFull')) q('#iFull').onclick = async () => { try { const x = await api('transcript', { id: it.id }); q('#iWords').textContent = x.text; q('#iFull').remove(); } catch (e) { toast(errText(e)); } };
     el.querySelectorAll('[data-l]').forEach((b) => b.onclick = async () => {
@@ -1418,6 +1447,12 @@ function settingsSheet() {
     </select>
     <div class="help">${s.licensedReady ? 'NLT and The Message come from API.Bible, with the publisher’s copyright shown.' : 'NLT and The Message turn on once the free API.Bible key is added to your backend.'}
       Every verse also has <b>Read in NIV · NLT · MSG · KJV</b> buttons. Changing this updates your past Sundays as you open them.</div></label>
+    <label class="field"><span>Your pastor usually reads from</span><select id="stUsual" style="appearance:auto">
+      ${[['', 'Not sure / it varies'], ['KJV', 'King James (KJV)'], ['NKJV', 'New King James (NKJV)'], ['NIV', 'New International (NIV)'], ['NLT', 'New Living (NLT)'], ['ESV', 'English Standard (ESV)'],
+        ['NASB', 'New American Standard (NASB)'], ['CSB', 'Christian Standard (CSB)'], ['AMP', 'Amplified (AMP)'], ['MSG', 'The Message (MSG)'], ['NRSV', 'New Revised Standard (NRSV)']]
+        .map(([k, l]) => `<option value="${k}"${(s.usualVersion || '') === k ? ' selected' : ''}>${l}</option>`).join('')}
+    </select>
+    <div class="help">When the pastor says the version out loud (“I’m reading from the New King James”), the notes use that. This is only the fallback, and it’s labeled “usually”.</div></label>
     <div class="toggle"><div class="t">Sunday recap email<small>Sunday evening: the message, verses, songs and what’s coming up</small></div><button class="sw${s.recapEmail ? ' on' : ''}" id="stMail" aria-label="Recap email"></button></div>
     <div class="toggle"><div class="t">Send dates to Morning Briefing<small>Upcoming church events count down in your podcast</small></div><button class="sw${s.briefing ? ' on' : ''}" id="stBrief" aria-label="Morning Briefing"></button></div>
     <div class="row" style="margin-top:16px"><button class="pbtn" id="stSave" style="justify-content:center">Save</button></div>
@@ -1427,10 +1462,12 @@ function settingsSheet() {
     el.querySelector('#stSave').onclick = async () => {
       try {
         const r = await api('saveSettings', { settings: { churchName: el.querySelector('#stChurch').value, pastorName: el.querySelector('#stPastor').value,
-          translation: el.querySelector('#stTr').value, recapEmail: el.querySelector('#stMail').classList.contains('on'), briefing: el.querySelector('#stBrief').classList.contains('on') } });
+          translation: el.querySelector('#stTr').value, usualVersion: el.querySelector('#stUsual').value, recapEmail: el.querySelector('#stMail').classList.contains('on'), briefing: el.querySelector('#stBrief').classList.contains('on') } });
         const changed = r.settings.translation !== s.translation;
+        const usualChanged = (r.settings.usualVersion || '') !== (s.usualVersion || '');
         S.settings = r.settings; closeSheet();
-        toast(changed ? 'Saved. Verses switch to ' + r.settings.translation.toUpperCase() + ' as you open each Sunday.' : 'Saved', changed ? 4000 : 2600);
+        toast(changed ? 'Saved. Verses switch to ' + r.settings.translation.toUpperCase() + ' as you open each Sunday.'
+          : usualChanged ? 'Saved. Each Sunday updates as you open it.' : 'Saved', changed || usualChanged ? 4000 : 2600);
       } catch (e) { toast(errText(e)); }
     };
   });
