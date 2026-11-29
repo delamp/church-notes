@@ -1,6 +1,6 @@
 // Church Notes' offline helper. It keeps a copy of the app so it opens without signal (recordings are saved on the
 // phone and upload later), and it catches files shared in from other apps (Voicemail, Samsung Notes, Gallery).
-const CACHE = 'church-notes-v10';
+const CACHE = 'church-notes-v11';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {

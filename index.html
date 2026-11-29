@@ -200,6 +200,7 @@ ul.clean li { margin: 5px 0; }
 .icard .t { flex: 1; min-width: 0; }
 .icard .t b { display: block; font-weight: 600; }
 .icard .t p { margin: 2px 0 0; color: var(--ink2); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.catpill { border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-weight: 600; cursor: pointer; }
 .spin { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: sp 0.8s linear infinite; }
 @keyframes sp { to { transform: rotate(360deg); } }
 .fab { position: fixed; right: max(16px, calc(50% - 364px)); bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 30; height: 56px; padding: 0 20px 0 16px;
@@ -257,7 +258,8 @@ ul.clean li { margin: 5px 0; }
 .rec .clock { font: 300 76px/1 var(--serif); text-align: center; margin: auto 0 10px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .meter { display: flex; gap: 3px; height: 54px; align-items: center; justify-content: center; margin-bottom: auto; }
 .meter i { width: 4px; border-radius: 2px; background: #e9c98f; opacity: .85; height: 4px; transition: height .08s; }
-.marks { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; margin: 18px 0 8px; }
+.marks { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 6px; margin: 18px 0 8px; }
+.marks button[data-mark] { font-size: 12px; padding-left: 2px; padding-right: 2px; }
 .marks #recVersion { grid-column: 1 / -1; flex-direction: row; justify-content: center; padding: 11px; }
 .marks button.tagged { background: rgba(233,201,143,.22); border-color: rgba(233,201,143,.5); }
 .vchips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -479,6 +481,7 @@ ul.clean li { margin: 5px 0; }
     <button data-mark="verse"><svg class="i"><use href="#i-book"/></svg>Verse</button>
     <button data-mark="song"><svg class="i"><use href="#i-music"/></svg>Song</button>
     <button data-mark="announcement"><svg class="i"><use href="#i-mega"/></svg>Announce</button>
+    <button data-mark="prayer"><svg class="i"><use href="#i-pray"/></svg>Prayer</button>
     <button data-mark="general"><svg class="i"><use href="#i-star"/></svg>Key point</button>
     <button id="recVersion"><svg class="i"><use href="#i-book"/></svg><span>Version she’s reading from</span></button>
   </div>
@@ -521,6 +524,7 @@ const LABELS = {
   verse:        { l: 'Verse', i: 'i-book' },
   song:         { l: 'Song', i: 'i-music' },
   announcement: { l: 'Announcements', i: 'i-mega' },
+  prayer:       { l: 'Prayer', i: 'i-pray' },
   general:      { l: 'Note', i: 'i-note' },
 };
 const SOURCES = { app: 'Recorded here', 'samsung-notes': 'Samsung Notes', voicemail: 'Voicemail', share: 'Shared', typed: 'Typed' };
@@ -893,7 +897,8 @@ function capturesHtml() {
     const when = new Date(it.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     const sub = r.gist || it.text || (it.stage === 'done' ? '' : 'It’ll be ready in a minute or two.');
     const pills = [
-      `<span class="pill">${esc(LABELS[it.label] ? LABELS[it.label].l : 'Note')}</span>`,
+      `<span class="pill catpill" role="button" data-cat="${esc(it.id)}">${icon((LABELS[it.label] || LABELS.general).i)}${esc(LABELS[it.label] ? LABELS[it.label].l : 'Note')} ▾</span>`,
+      (r.prayerRequests || []).length ? `<span class="pill sage">${icon('i-pray')}${r.prayerRequests.length} to pray for</span>` : '',
       it.source !== 'app' && it.source !== 'typed' ? `<span class="pill">${esc(SOURCES[it.source])}</span>` : '',
       it.durationSec ? `<span class="pill">${mmss(it.durationSec)}</span>` : '',
       filedInfo(it) ? `<span class="pill sage">${icon('i-spark')}Filed by Claude</span>` : it.route === 'auto' && it.stage !== 'failed' ? `<span class="pill gold">${icon('i-spark')}Claude will file it</span>` : '',
@@ -992,7 +997,11 @@ function editActionSheet(a) {
 
 function bindGathering(body) {
   bindActionCards(body);
-  body.querySelectorAll('[data-item]').forEach((b) => b.onclick = () => itemSheet(S.items.find((x) => x.id === b.dataset.item)));
+  body.querySelectorAll('[data-item]').forEach((b) => b.onclick = (e) => {
+    const it = S.items.find((x) => x.id === b.dataset.item);
+    if (e.target.closest('[data-cat]')) return categorySheet(it);
+    itemSheet(it);
+  });
   body.querySelectorAll('[data-tab-go]').forEach((b) => b.onclick = () => { S.tab = b.dataset.tabGo; renderGathering(); scrollTo(0, 0); });
   bindVerses(body);
   body.querySelectorAll('[data-songs-go]').forEach((b) => b.onclick = openSongs);
@@ -1059,6 +1068,7 @@ function itemSheet(it) {
     ${it.kind === 'photo' ? '<div id="iPhoto" class="center"><span class="spin"></span></div>' : ''}
     ${(r.verses || []).length ? `<div class="list" style="margin:10px 0">${r.verses.map(verseCard).join('')}</div>` : ''}${(Fums.flush(), '')}
     ${(r.songs || []).length ? `<div class="list" style="margin:10px 0">${r.songs.map(songCard).join('')}</div>` : ''}
+    ${(r.prayerRequests || []).length ? `<div class="sub">To pray for</div><ul class="clean">${r.prayerRequests.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     ${(it.markers || []).length ? `<div class="sub">Your marks</div><div class="chips">${it.markers.map((m) => m.label === 'version'
       ? `<span class="chip">${icon('i-book')}${m.whole ? '' : mmss(m.t) + ' '}Reading from ${esc(m.note)}</span>`
       : `<span class="chip">${icon((LABELS[m.label] || LABELS.general).i)}${mmss(m.t)} ${esc(m.label === 'general' ? 'Key point' : (LABELS[m.label] || {}).l)}</span>`).join('')}</div>` : ''}
@@ -1113,6 +1123,24 @@ function itemSheet(it) {
     }).catch(() => { const box = q('#iPhoto'); if (box) box.innerHTML = ''; });
   });
 }
+/** Quick recategorize from the capture card: pick a new type, and the capture is re-read with it. */
+function categorySheet(it) {
+  if (!it) return;
+  const r = it.result || {};
+  openSheet(`<h2>What is this capture?</h2><p class="lead">${esc(r.title || (LABELS[it.label] || LABELS.general).l)}</p>
+    <div class="menu">${Object.keys(LABELS).map((k) => `<button data-l="${k}">${icon(LABELS[k].i)}<span>${LABELS[k].l}${it.label === k ? ' <small style="display:inline">· current</small>' : ''}
+      <small>${{ message: 'The sermon / pastor’s message', verse: 'A Bible verse being read', song: 'A song being sung', announcement: 'Announcements, dates, news',
+        prayer: 'A prayer or prayer requests', general: 'Anything else' }[k]}</small></span></button>`).join('')}</div>`, (el) => {
+    el.querySelectorAll('[data-l]').forEach((b) => b.onclick = async () => {
+      if (b.dataset.l === it.label) return closeSheet();
+      try {
+        const x = await api('updateItem', { id: it.id, patch: { label: b.dataset.l } });
+        updateItem(x.item); closeSheet(); toast('Now “' + LABELS[b.dataset.l].l + '”. Re-reading it…'); keepProcessing();
+      } catch (e) { toast(errText(e)); }
+    });
+  });
+}
+
 function updateItem(item) { const i = S.items.findIndex((x) => x.id === item.id); if (i >= 0) S.items[i] = item; renderGathering(); }
 
 function gatheringMenu() {
@@ -1151,6 +1179,7 @@ function captureMenu(gid) {
       <button data-c="verse">${icon('i-book')}<span>Quick verse<small>Record just the scripture being read</small></span></button>
       <button data-c="song">${icon('i-music')}<span>Quick song<small>A few seconds of singing is enough to name it</small></span></button>
       <button data-c="announcement">${icon('i-mega')}<span>Record announcements</span></button>
+      <button data-c="prayer">${icon('i-pray')}<span>Record a prayer or prayer requests<small>Who and what to pray for are listed for you</small></span></button>
       <button data-c="photo">${icon('i-camera')}<span>Photo of the bulletin or a slide</span></button>
       <button data-c="note">${icon('i-pen')}<span>Type or dictate a note</span></button>
       <button data-c="file">${icon('i-file')}<span>Add a file<small>Voicemail audio, a Samsung Notes recording, a PDF</small></span></button>
@@ -1161,7 +1190,7 @@ function captureMenu(gid) {
 
 function doQuick(what, gid) {
   if (what === 'record') return withTarget((g) => startRecording(g, 'message'), gid);
-  if (what === 'verse' || what === 'song' || what === 'announcement') return withTarget((g) => startRecording(g, what), gid);
+  if (what === 'verse' || what === 'song' || what === 'announcement' || what === 'prayer') return withTarget((g) => startRecording(g, what), gid);
   if (what === 'photo') return withTarget((g) => { pendingPhotoG = g; $('filePhoto').click(); }, gid);
   if (what === 'note') return withTarget((g) => noteSheet(g), gid);
   if (what === 'file') return withTarget((g) => { pendingFileG = g; $('fileAny').click(); }, gid);
@@ -1185,7 +1214,7 @@ async function startRecording(g, label) {
   rec.ondataavailable = (e) => { if (e.data && e.data.size) Rec.addChunk(R.id, R.chunkN++, e.data); };
   rec.start(4000);
   // UI
-  const titles = { message: 'The message', verse: 'Verse', song: 'Song', announcement: 'Announcements' };
+  const titles = { message: 'The message', verse: 'Verse', song: 'Song', announcement: 'Announcements', prayer: 'Prayer' };
   $('recTitle').textContent = titles[label] || 'Recording';
   $('recTarget').textContent = g.title + ' · ' + fmtDate(g.date, { month: 'short', day: 'numeric' });
   // Full sermon / announcements: every mark. A quick verse clip: just the Version tag. A song clip: none.
@@ -1194,7 +1223,8 @@ async function startRecording(g, label) {
   const vb = $('recVersion'); vb.classList.remove('tagged'); vb.querySelector('span').textContent = 'Version she’s reading from';
   $('recLog').textContent = label === 'message' ? 'Tap a button when a verse is read or a song starts. Tap Version when she names the translation.'
     : label === 'song' ? 'Hold the phone toward the singing. 15–30 seconds is plenty.'
-    : label === 'verse' ? 'Record while the scripture is read. Tap Version if she named it before you started.' : 'Record while the announcements are made.';
+    : label === 'verse' ? 'Record while the scripture is read. Tap Version if she named it before you started.'
+    : label === 'prayer' ? 'Record the prayer or the prayer requests. Names and needs are pulled out for you.' : 'Record while the announcements are made.';
   $('recHint').textContent = label === 'message' ? 'The screen stays on while recording. Every few seconds is saved on this phone, so nothing is lost.' : 'Saved on this phone as it records.';
   $('recNotes').value = ''; $('recNoteCount').textContent = '';
   R.bible = null; $('bRef').value = ''; $('bAct').classList.add('hidden');
@@ -1318,7 +1348,7 @@ function addMark(label, note) {
     $('recLog').textContent = 'Reading from the ' + note + ', tagged at ' + mmss(t);
     const vb = $('recVersion'); vb.classList.add('tagged'); vb.querySelector('span').textContent = 'Version: ' + note + ' (tap to change)';
   } else {
-    const words = { verse: 'Verse', song: 'Song', announcement: 'Announcement', general: 'Key point' }[label];
+    const words = { verse: 'Verse', song: 'Song', announcement: 'Announcement', prayer: 'Prayer', general: 'Key point' }[label];
     $('recLog').textContent = words + ' marked at ' + mmss(t) + ' · ' + n + ' mark' + (n > 1 ? 's' : '');
     const b = document.querySelector(`[data-mark="${label}"]`); b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 350);
   }
@@ -1937,6 +1967,8 @@ const Demo = (() => {
     const r = { verse: { title: 'Verse: Psalm 46:10', gist: 'Psalm 46:10 was read during the call to worship.', verses: [{ reference: 'Psalm 46:10', note: 'call to worship', translation: 'KJV', text: 'Be still, and know that I am God: I will be exalted among the heathen, I will be exalted in the earth.' }], songs: [] },
       song: { title: 'Song: Goodness of God', gist: 'The choir sang “Goodness of God”.', verses: [], songs: [{ title: 'Goodness of God', artist: 'Bethel Music', heardPhrase: 'all my life you have been faithful', confident: true }] },
       announcement: { title: 'Announcements', gist: 'Choir rehearsal moved to Thursday at 7.', verses: [], songs: [] },
+      prayer: { title: 'Prayer: healing and comfort', gist: 'Pastor led prayer for the sick and for families who are grieving.', verses: [], songs: [],
+        prayerRequests: ['Sister Gloria — recovery after surgery', 'The Johnson family — comfort after their loss'] },
       message: { title: 'Sermon (demo)', gist: 'A recorded message. In the real app this becomes a full transcript and summary.', verses: [{ reference: 'Romans 8:28', note: 'quoted', translation: 'KJV', text: 'And we know that all things work together for good to them that love God, to them who are the called according to his purpose.' }], songs: [] },
       general: { title: 'Note', gist: (it.text || 'A note').slice(0, 140), verses: [], songs: [] } }[it.label] || { title: 'Capture', gist: '', verses: [], songs: [] };
     return Object.assign({ announcements: [], actionItems: [] }, r);
