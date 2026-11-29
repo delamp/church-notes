@@ -209,11 +209,13 @@ ul.clean li { margin: 5px 0; }
 /* ---------- sheets ---------- */
 .scrim { position: fixed; inset: 0; background: rgba(20,12,6,.45); z-index: 50; opacity: 0; transition: opacity .2s; }
 .scrim.show { opacity: 1; }
-.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; max-height: 92vh; overflow: auto; background: var(--paper); border-radius: 24px 24px 0 0;
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; max-height: 92vh; overflow: auto; overscroll-behavior: contain; background: var(--paper); border-radius: 24px 24px 0 0;
   padding: 10px 18px calc(22px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .26s cubic-bezier(.2,.8,.2,1);
   max-width: 760px; margin: 0 auto; box-shadow: 0 -10px 40px rgba(0,0,0,.2); }
 .sheet.show { transform: none; }
-.sheet .grab { width: 42px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 12px; }
+/* The handle: a wide strip that stays pinned to the top of the sheet, so there's always something to grab and swipe down. */
+.sheet .grab { position: sticky; top: -10px; z-index: 3; height: 30px; margin: -10px -18px 6px; background: var(--paper); border-radius: 24px 24px 0 0; touch-action: none; cursor: grab; }
+.sheet .grab::before { content: ''; position: absolute; left: 50%; top: 12px; width: 46px; height: 5px; margin-left: -23px; border-radius: 9px; background: var(--ink3, var(--line)); opacity: .7; }
 .sheet h2 { font: 600 22px var(--serif); margin: 4px 0 4px; }
 .sheet .lead { color: var(--ink2); margin: 0 0 14px; font-size: 14.5px; }
 .field { display: block; margin: 12px 0; }
@@ -723,7 +725,7 @@ let pollT = null;
 async function openGathering(id, tab) {
   S.tab = tab || S.tab || 'notes';
   show('vGathering');
-  history.pushState({ v: 'g', id }, '', '?g=' + encodeURIComponent(id));
+  navState('push', { v: 'g', id }, '?g=' + encodeURIComponent(id));
   $('gBody').innerHTML = '<div class="empty"><span class="spin"></span></div>';
   await loadGathering(id);
 }
@@ -1766,16 +1768,27 @@ function settingsSheet() {
 // ====================================================================================
 // Sheets & navigation
 // ====================================================================================
+// Each open sheet gets one history step, so the phone's back gesture closes the sheet instead of leaving the page.
+// Closing it any other way steps back over that entry; page changes made right after wait for that step to land.
+let backWait = null;
+const sheetOpen = () => $('sheet').classList.contains('show') || !$('sheet').classList.contains('hidden');
+function afterBack(run) { if (backWait) { const prev = backWait; backWait = () => { prev(); run(); }; } else run(); }
+function navState(how, state, url) { afterBack(() => history[how === 'push' ? 'pushState' : 'replaceState'](state, '', url)); }
 function openSheet(html, bind) {
   const sh = $('sheet'), sc = $('scrim');
+  afterBack(() => { if (!(history.state && history.state.sheet)) history.pushState(Object.assign({}, history.state, { sheet: 1 }), '', location.href); });
   $('sheetBody').innerHTML = html;
   sh.classList.remove('hidden'); sc.classList.remove('hidden');
   requestAnimationFrame(() => { sh.classList.add('show'); sc.classList.add('show'); });
   sh.scrollTop = 0;
   if (bind) bind($('sheetBody'));
 }
-function closeSheet() {
+function closeSheet(fromPop) {
   const sh = $('sheet'), sc = $('scrim');
+  if (fromPop !== true && !backWait && history.state && history.state.sheet) {
+    backWait = () => {}; history.back();
+    setTimeout(() => { if (backWait) { const r = backWait; backWait = null; r(); } }, 600); // in case the step back never reports in
+  }
   sh.classList.remove('show'); sc.classList.remove('show');
   setTimeout(() => { if (!sh.classList.contains('show')) { sh.classList.add('hidden'); sc.classList.add('hidden'); } }, 260);
 }
@@ -1787,7 +1800,7 @@ function show(id) { ['vHome', 'vGathering', 'vSongs'].forEach((v) => $(v).classL
 const SG = { list: null, sort: 'recent', q: '' };
 async function openSongs() {
   show('vSongs');
-  history.pushState({ v: 'songs' }, '', '?songs=1');
+  navState('push', { v: 'songs' }, '?songs=1');
   if (!SG.list) $('songList').innerHTML = '<div class="card empty"><span class="spin"></span></div>';
   else renderSongs();
   try {
@@ -1856,9 +1869,9 @@ function songSheet(s) {
     };
   });
 }
-function goHome() { S.g = null; show('vHome'); history.replaceState(null, '', location.pathname); loadHome(); }
+function goHome() { S.g = null; show('vHome'); navState('replace', null, location.pathname); loadHome(); }
 
-$('scrim').onclick = closeSheet;
+$('scrim').onclick = () => closeSheet();
 $('btnSettings').onclick = settingsSheet;
 $('btnSongs').onclick = openSongs;
 $('btnSongsBack').onclick = () => { if (history.state && history.state.v === 'songs') history.back(); else goHome(); };
@@ -1868,9 +1881,47 @@ document.querySelectorAll('#songSort [data-sort]').forEach((b) => b.onclick = ()
 });
 $('btnBack').onclick = () => { if (history.state && history.state.v === 'g') history.back(); else goHome(); };
 window.addEventListener('popstate', () => {
-  if (!$('sheet').classList.contains('hidden')) closeSheet();
+  if (backWait) { const r = backWait; backWait = null; r(); return; } // our own step back after closing a sheet
+  if (sheetOpen()) { closeSheet(true); return; } // back closes just the sheet, not the page under it
   if (!$('vGathering').classList.contains('hidden') || !$('vSongs').classList.contains('hidden')) goHome();
 });
+
+// Swipe the sheet down to close it: grab the handle anywhere, or pull down on the sheet when it's scrolled to the top.
+(() => {
+  const sh = $('sheet');
+  let x0 = 0, y0 = 0, t0 = 0, dy = 0, dragging = false, fromGrab = false, decided = false;
+  sh.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1 || ev.target.closest('input, textarea, select, iframe')) return;
+    fromGrab = !!ev.target.closest('.grab');
+    if (!fromGrab && sh.scrollTop > 0) return;
+    x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; t0 = Date.now(); dy = 0; dragging = true; decided = false;
+  }, { passive: true });
+  sh.addEventListener('touchmove', (ev) => {
+    if (!dragging) return;
+    dy = ev.touches[0].clientY - y0;
+    if (!decided) { // a sideways swipe (scrolling a row of chips) never pulls the sheet
+      const dx = ev.touches[0].clientX - x0;
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      decided = true;
+      if (Math.abs(dx) > Math.abs(dy)) { dragging = false; dy = 0; return; }
+    }
+    if (dy <= 0 || (!fromGrab && sh.scrollTop > 0)) { dy = 0; sh.style.transform = ''; return; }
+    ev.preventDefault(); // pull the sheet, not the page
+    sh.style.transition = 'none';
+    sh.style.transform = `translateY(${dy}px)`;
+    $('scrim').style.opacity = String(Math.max(0, 1 - dy / Math.max(300, sh.offsetHeight)));
+  }, { passive: false });
+  const reset = () => { sh.style.transition = ''; sh.style.transform = ''; $('scrim').style.opacity = ''; };
+  sh.addEventListener('touchend', () => {
+    if (!dragging) return;
+    dragging = false;
+    const fast = dy > 40 && dy / Math.max(1, Date.now() - t0) > 0.6;
+    const go = dy > Math.min(140, sh.offsetHeight * 0.25) || fast;
+    reset(); dy = 0;
+    if (go) closeSheet();
+  });
+  sh.addEventListener('touchcancel', () => { dragging = false; dy = 0; reset(); }); // an interrupted pull never closes it
+})();
 $('btnGMenu').onclick = gatheringMenu;
 $('btnAdd').onclick = () => captureMenu(S.g && S.g.id);
 $('btnTarget').onclick = () => pickTarget();
