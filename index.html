@@ -734,7 +734,7 @@ async function openGathering(id, tab) {
 async function loadGathering(id) {
   try {
     const r = await api('gathering', { id });
-    S.g = r.gathering; S.items = r.items; S.actions = r.actions;
+    S.g = r.gathering; S.items = uniqItems(r.items); S.actions = r.actions;
     renderGathering();
     keepProcessing();
     switchVerses();
@@ -768,7 +768,7 @@ async function switchVerses() {
   try {
     const r = await api('refreshVerses', { id: S.g.id });
     if (!S.g || S.g.id !== r.gathering.id) return;
-    S.g = r.gathering; S.items = r.items; renderGathering();
+    S.g = r.gathering; S.items = uniqItems(r.items); renderGathering();
   } catch (e) {}
 }
 
@@ -779,7 +779,7 @@ function summaryBanner() {
   if (!S.items.length) return `<div class="card empty"><h2>Nothing captured yet.</h2><p>Tap <b>Capture</b> to record the message, mark a verse or song, snap the bulletin, or type a note.</p></div>`;
   let t, btn;
   if (S.summarizing) { t = '<b>Writing your notes…</b>Reading everything you captured. About a minute.'; btn = `<button class="pbtn" disabled><span class="spin"></span></button>`; }
-  else if (pending) { t = `<b>${pending} capture${pending > 1 ? 's' : ''} still being transcribed</b>You can build notes now, or wait for ${pending > 1 ? 'them' : 'it'}.`; btn = done ? `<button class="pbtn ghost" id="btnSum">${icon('i-spark')}Build now</button>` : `<span class="spin"></span>`; }
+  else if (pending) { t = `<b>${pending} capture${pending > 1 ? 's' : ''} still being transcribed</b>You can build notes now, or wait for ${pending > 1 ? 'them' : 'it'}. Stuck? Tap the clip to say what’s in it, or skip it.`; btn = done ? `<button class="pbtn ghost" id="btnSum">${icon('i-spark')}Build now</button>` : `<span class="spin"></span>`; }
   else if (g.status === 'summarized') return '';
   else if (g.status === 'stale') { t = '<b>New captures since your notes</b>Update to fold them in.'; btn = `<button class="pbtn" id="btnSum">${icon('i-spark')}Update</button>`; }
   else { t = `<b>${done} capture${done > 1 ? 's' : ''} ready</b>Turn them into notes: the message, verses, songs and dates.`; btn = `<button class="pbtn" id="btnSum">${icon('i-spark')}Build notes</button>`; }
@@ -890,7 +890,8 @@ function itemIcon(it) {
 }
 function stagePill(it) {
   if (it.stage === 'done') return '';
-  if (it.stage === 'failed') return `<span class="pill wine">Couldn’t finish — tap to retry</span>`;
+  if (it.stage === 'failed') return `<span class="pill wine">Couldn’t finish — tap to fix or skip</span>`;
+  if (Date.now() - new Date(it.updatedAt || it.createdAt).getTime() > 6 * 60000) return `<span class="pill wine"><span class="spin" style="width:10px;height:10px"></span> Slow — tap to help or skip</span>`;
   const words = { queued: 'Waiting', sent: 'Listening', transcribed: 'Reading' }[it.stage] || 'Working';
   return `<span class="pill gold"><span class="spin" style="width:10px;height:10px"></span> ${words}…</span>`;
 }
@@ -1067,6 +1068,12 @@ function itemSheet(it) {
   openSheet(`<h2>${esc(r.title || (LABELS[it.label] || LABELS.general).l)}</h2>
     <p class="lead">${esc(new Date(it.createdAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))} · ${esc(SOURCES[it.source] || '')}${it.durationSec ? ' · ' + mmss(it.durationSec) : ''}</p>
     ${it.stage === 'failed' ? `<div class="card banner" style="border-color:var(--wine)"><div class="t"><b>This one didn’t finish.</b>${esc(String(it.error || '').replace(/^\(\d+\)\s*/, ''))}</div><button class="pbtn" id="iRetry">${icon('i-redo')}Retry</button></div>` : ''}
+    ${it.stage !== 'done' || r.skipped ? `<div class="card" style="margin:10px 0;padding:14px 16px;display:block">
+      <b>${r.skipped ? 'Skipped: left out of the notes.' : it.stage === 'failed' ? 'Help it along' : 'Taking a while?'}</b>
+      <p class="muted" style="margin:4px 0 10px;font-size:14px">${r.skipped ? 'Changed your mind? Say what’s in it and it’s read again and put back in.' : 'Say what’s in this clip (the song, the verse, who’s speaking, what was announced) and it’s read again with your words. Or skip it so the notes can be built without it.'}</p>
+      <label class="field"><textarea id="iCtx" style="min-height:80px" placeholder="e.g. The choir singing “Silent Night”"></textarea></label>
+      <div class="row" style="margin-top:10px"><button class="pbtn" id="iHelp" style="justify-content:center;flex:1">${icon('i-spark')}Read it with my note</button>${r.skipped ? '' : `<button class="pbtn ghost" id="iSkip" style="justify-content:center;flex:1">Skip this clip</button>`}</div>
+    </div>` : ''}
     ${r.gist ? `<p>${esc(r.gist)}</p>` : ''}
     ${filedInfo(it) ? `<div class="card banner" style="margin:10px 0"><span class="ico">${icon('i-spark')}</span><div class="t"><b>Filed by Claude: ${esc(filedInfo(it).where)}</b>${esc(filedInfo(it).reason)} Wrong spot? Tap “Move” below.</div></div>` : ''}
     ${it.kind === 'photo' ? '<div id="iPhoto" class="center"><span class="spin"></span></div>' : ''}
@@ -1101,6 +1108,14 @@ function itemSheet(it) {
       if (!val && tags.length > 1) return; // "Keep my tags"
       try { const x = await api('updateItem', { id: it.id, patch: { pastorVersion: val } }); updateItem(x.item); closeSheet(); toast(val ? 'Tagged ' + val + '. Re-reading it…' : 'Tag removed. Re-reading it…'); keepProcessing(); }
       catch (e) { toast(errText(e)); }
+    };
+    if (q('#iHelp')) q('#iHelp').onclick = async () => {
+      const context = q('#iCtx').value.trim();
+      if (!context) { toast('Type a few words about what’s in the clip first.'); q('#iCtx').focus(); return; }
+      try { const x = await api('helpItem', { id: it.id, context }); updateItem(x.item); closeSheet(); toast('Got it. Reading it with your note…'); keepProcessing(); } catch (e) { toast(errText(e)); }
+    };
+    if (q('#iSkip')) q('#iSkip').onclick = async () => {
+      try { const x = await api('helpItem', { id: it.id, skip: true }); updateItem(x.item); closeSheet(); toast('Skipped. It won’t hold up the notes.'); } catch (e) { toast(errText(e)); }
     };
     if (q('#iRetry')) q('#iRetry').onclick = async () => { try { const x = await api('retryItem', { id: it.id }); updateItem(x.item); closeSheet(); keepProcessing(); } catch (e) { toast(errText(e)); } };
     if (q('#iFull')) q('#iFull').onclick = async () => { try { const x = await api('transcript', { id: it.id }); q('#iWords').textContent = x.text; q('#iFull').remove(); } catch (e) { toast(errText(e)); } };
@@ -1145,6 +1160,12 @@ function categorySheet(it) {
   });
 }
 
+/** One card per capture, even if the sheet ever holds two copies (the finished one wins). */
+function uniqItems(list) {
+  const by = new Map();
+  (list || []).forEach((it) => { const had = by.get(it.id); if (!had || (had.stage !== 'done' && it.stage === 'done')) by.set(it.id, it); });
+  return [...by.values()];
+}
 function updateItem(item) { const i = S.items.findIndex((x) => x.id === item.id); if (i >= 0) S.items[i] = item; renderGathering(); }
 
 function gatheringMenu() {
@@ -2057,6 +2078,11 @@ const Demo = (() => {
       return { item: pub(it) };
     },
     retryItem(p) { const it = db.items.find((x) => x.id === p.id); it.stage = 'queued'; return { item: it }; },
+    helpItem(p) {
+      const it = db.items.find((x) => x.id === p.id);
+      if (p.skip) { it.stage = 'done'; it.result = Object.assign({}, it.result, { skipped: true, title: 'Clip (skipped)', gist: 'Skipped. It’s left out of the notes.' }); return { item: it }; }
+      it.text = [it.text, 'What’s in this clip (from me): ' + p.context].filter(Boolean).join('\n'); it.result = {}; it.stage = 'transcribed'; return { item: it };
+    },
     updateItem(p) { const it = db.items.find((x) => x.id === p.id); Object.assign(it, p.patch); if (p.patch.label) it.stage = 'transcribed'; return { item: it }; },
     deleteItem(p) { db.items = db.items.filter((x) => x.id !== p.id); return {}; },
     transcript(p) { return { text: db.items.find((x) => x.id === p.id).transcript }; },
