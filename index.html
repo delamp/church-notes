@@ -1066,7 +1066,14 @@ function itemSheet(it) {
   if (!it) return;
   const r = it.result || {};
   const words = it.transcript || it.text || '';
-  openSheet(`<h2>${esc(r.title || (LABELS[it.label] || LABELS.general).l)}</h2>
+  const heading = r.title || (LABELS[it.label] || LABELS.general).l;
+  openSheet(`<div id="iHead" style="display:flex;align-items:flex-start;gap:8px"><h2 style="flex:1;margin-right:0">${esc(heading)}</h2>
+      <button class="sbtn" id="iRename" aria-label="Rename this card" style="flex:none;margin-top:4px">✎ Rename</button></div>
+    <div id="iRenameBox" hidden style="margin:4px 0 8px">
+      <label class="field"><span>Card title</span><input id="iTitle" value="${esc(heading)}" maxlength="200"></label>
+      <div class="row" style="margin-top:8px"><button class="pbtn" id="iTitleSave" style="justify-content:center;flex:1">Save title</button>
+      ${r.myTitle ? `<button class="pbtn ghost" id="iTitleAuto" style="justify-content:center;flex:1">Let Claude name it</button>` : `<button class="pbtn ghost" id="iTitleCancel" style="justify-content:center;flex:1">Cancel</button>`}</div>
+    </div>
     <p class="lead">${esc(new Date(it.createdAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))} · ${esc(SOURCES[it.source] || '')}${it.durationSec ? ' · ' + mmss(it.durationSec) : ''}</p>
     ${it.stage === 'failed' ? `<div class="card banner" style="border-color:var(--wine)"><div class="t"><b>This one didn’t finish.</b>${esc(String(it.error || '').replace(/^\(\d+\)\s*/, ''))}</div><button class="pbtn" id="iRetry">${icon('i-redo')}Retry</button></div>` : ''}
     ${it.stage !== 'done' || r.skipped ? `<div class="card" style="margin:10px 0;padding:14px 16px;display:block">
@@ -1103,6 +1110,20 @@ function itemSheet(it) {
     </div>`, (el) => {
     const q = (s) => el.querySelector(s);
     bindVerses(el);
+    const showRename = (on) => { q('#iHead').style.display = on ? 'none' : 'flex'; q('#iRenameBox').hidden = !on; if (on) { const t = q('#iTitle'); t.focus(); t.select(); } };
+    q('#iRename').onclick = () => showRename(true);
+    if (q('#iTitleCancel')) q('#iTitleCancel').onclick = () => showRename(false);
+    const saveTitle = async (title) => {
+      try {
+        const x = await api('updateItem', { id: it.id, patch: { title } });
+        updateItem(x.item); it = x.item;
+        q('#iHead h2').textContent = (x.item.result || {}).title || (LABELS[it.label] || LABELS.general).l;
+        showRename(false); toast(title ? 'Renamed' : 'Claude will name it on its next read');
+      } catch (e) { toast(errText(e)); }
+    };
+    q('#iTitleSave').onclick = () => { const t = q('#iTitle').value.trim(); if (!t) { toast('Type a title first.'); return; } saveTitle(t); };
+    q('#iTitle').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); q('#iTitleSave').click(); } };
+    if (q('#iTitleAuto')) q('#iTitleAuto').onclick = () => saveTitle('');
     if (q('#iVersion')) q('#iVersion').onchange = async (ev) => {
       const val = ev.target.value;
       const tags = (it.markers || []).filter((m) => m.label === 'version');
@@ -2151,7 +2172,12 @@ const Demo = (() => {
       if (p.skip) { it.stage = 'done'; it.result = Object.assign({}, it.result, { skipped: true, title: 'Clip (skipped)', gist: 'Skipped. It’s left out of the notes.' }); return { item: it }; }
       it.text = [it.text, 'What’s in this clip (from me): ' + p.context].filter(Boolean).join('\n'); it.result = {}; it.stage = 'transcribed'; return { item: it };
     },
-    updateItem(p) { const it = db.items.find((x) => x.id === p.id); Object.assign(it, p.patch); if (p.patch.label) it.stage = 'transcribed'; return { item: it }; },
+    updateItem(p) {
+      const it = db.items.find((x) => x.id === p.id);
+      const { title, ...rest } = p.patch;
+      if ('title' in p.patch) { it.result = it.result || {}; if (title) { it.result.title = title; it.result.myTitle = true; } else delete it.result.myTitle; }
+      Object.assign(it, rest); if (rest.label) it.stage = 'transcribed'; return { item: it };
+    },
     deleteItem(p) { db.items = db.items.filter((x) => x.id !== p.id); return {}; },
     transcript(p) { return { text: db.items.find((x) => x.id === p.id).transcript }; },
     mediaView() { return { driveUrl: 'https://drive.google.com' }; },
